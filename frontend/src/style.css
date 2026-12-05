@@ -2304,6 +2304,45 @@ button:focus-visible,
 .mini-wave i.active {
   background: #55d6b0;
 }
+.translations-switch {
+  width: 26px;
+  height: 23px;
+  margin-right: 12px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid #353545;
+  border-radius: 5px;
+  color: #8d8f9d;
+  background: transparent;
+  cursor: pointer;
+}
+.response-tools .translations-switch {
+  margin-right: 0;
+}
+.translations-collapsed .reply-translation {
+  cursor: pointer;
+}
+.translations-collapsed .reply-translation:not(.revealed) .reply-text {
+  display: none;
+}
+.translations-collapsed .reply-translation:not(.revealed)::after {
+  content: 'Ver traducción';
+  font-family: 'DM Mono', monospace;
+}
+.translations-collapsed .reply-translation:hover {
+  color: #b3a6d6;
+}
+.translations-switch.alone {
+  margin-left: auto;
+}
+.translations-switch.active {
+  color: #b3a6d6;
+  border-color: #4a4266;
+}
+.translations-switch:hover {
+  background: #1f1f2a;
+}
 .heading-audio small {
   overflow: hidden;
   max-width: 180px;

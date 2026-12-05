@@ -18,6 +18,7 @@ import {
 } from '../../wailsjs/go/app/App'
 import type { Message, TranscriptEntry } from '../types'
 import TranscriptTurnText from '../components/TranscriptTurnText.vue'
+import TranslationsToggle from '../components/TranslationsToggle.vue'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
 const props = defineProps<{ assistantMode: string; perspective: string }>()
@@ -101,6 +102,19 @@ const listenStatus = ref('')
 const manualSend = ref(localStorage.getItem('sonara-manual-send') === '1')
 const pendingSeconds = ref(0)
 const droppedSegments = ref(0)
+// Translations folded away by default when on; each turn can still be opened.
+const collapseTranslations = ref(localStorage.getItem('sonara-collapse-translations') === '1')
+watch(collapseTranslations, (value) =>
+  localStorage.setItem('sonara-collapse-translations', value ? '1' : '0'),
+)
+// Same, for the suggested-answer panel: its own switch, so one panel can keep
+// the Spanish in sight while the other hides it.
+const collapseReplyTranslations = ref(
+  localStorage.getItem('sonara-collapse-reply-translations') === '1',
+)
+watch(collapseReplyTranslations, (value) =>
+  localStorage.setItem('sonara-collapse-reply-translations', value ? '1' : '0'),
+)
 const translation = ref('')
 const translationLines = ref<TranscriptEntry['lines']>([])
 const transcriptLanguage = ref('en')
@@ -307,6 +321,11 @@ function adjustCodeFont(delta: number) {
 async function handleMessageClick(event: MouseEvent) {
   const target = event.target
   if (!(target instanceof HTMLElement)) return
+  const replyTranslation = target.closest<HTMLElement>('[data-reply-translation]')
+  if (replyTranslation && collapseReplyTranslations.value) {
+    replyTranslation.classList.toggle('revealed')
+    return
+  }
   const button = target.closest<HTMLButtonElement>('[data-copy-code]')
   if (!button) return
   const code = button.parentElement?.querySelector('code')?.textContent || ''
@@ -339,7 +358,10 @@ function formatMessage(text: string) {
       .replace(/^[-*] (.+)$/gm, '<span class="message-bullet">•</span> $1')
       // The Spanish version of a suggested English answer is there to read, not
       // to say out loud, so it must not look like part of the answer.
-      .replace(/^ES: (.+)$/gm, '<span class="reply-translation"><i>ES</i>$1</span>')
+      .replace(
+        /^ES: (.+)$/gm,
+        '<span class="reply-translation" data-reply-translation><i>ES</i><span class="reply-text">$1</span></span>',
+      )
       .replace(/\n/g, '<br>')
 
   return text
@@ -689,6 +711,7 @@ onBeforeUnmount(() => {
             audioDetected ? listenStatus || 'Sonido detectado' : 'Esperando sonido…'
           }}</small>
         </span>
+        <TranslationsToggle v-model="collapseTranslations" :class="{ alone: !listening }" />
         <span class="live-label" :class="statusClass"><i></i>{{ statusLabel }}</span>
       </div>
       <div ref="transcriptPanel" class="transcript-body" @scroll.passive="onTranscriptScroll">
@@ -697,10 +720,11 @@ onBeforeUnmount(() => {
           :key="index"
           class="transcript-turn transcript-turn-past"
         >
-          <TranscriptTurnText :entry="entry" />
+          <TranscriptTurnText :entry="entry" :collapsed="collapseTranslations" />
         </div>
         <div class="transcript-turn">
           <TranscriptTurnText
+            :collapsed="collapseTranslations"
             :entry="{
               original: transcript,
               language: transcriptLanguage,
@@ -791,6 +815,7 @@ onBeforeUnmount(() => {
               A+
             </button>
           </div>
+          <TranslationsToggle v-model="collapseReplyTranslations" />
           <span class="kbd">⌘ ↵</span>
         </div>
       </div>
@@ -798,6 +823,7 @@ onBeforeUnmount(() => {
         v-if="messages.length || agentWorking"
         ref="messagesPanel"
         class="messages"
+        :class="{ 'translations-collapsed': collapseReplyTranslations }"
         @click="handleMessageClick"
       >
         <div
@@ -810,7 +836,10 @@ onBeforeUnmount(() => {
             >{{ message.role === 'user' ? 'TÚ' : 'SONARA' }} · {{ message.time }}</span
           >
           <div v-if="message.voiceTranslation" class="message-content">
-            <TranscriptTurnText :entry="message.voiceTranslation" />
+            <TranscriptTurnText
+              :entry="message.voiceTranslation"
+              :collapsed="collapseReplyTranslations"
+            />
           </div>
           <div v-else class="message-content" v-html="formatMessage(message.text)"></div>
         </div>
