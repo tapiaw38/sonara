@@ -1,9 +1,73 @@
 package storage
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestOpenExistingNoCreationOrMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	if _, err := OpenExisting(path); err == nil {
+		t.Fatal("missing file accepted")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("file created: %v", err)
+	}
+	s, err := OpenAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("PRAGMA user_version = 999"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := OpenExisting(path); err == nil || !strings.Contains(err.Error(), "actualizá") {
+		t.Fatalf("future version: %v", err)
+	}
+}
+
+func TestWALConcurrentMeetingAndTopic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sonara.db")
+	first, err := OpenAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := OpenAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	var mode string
+	if err := first.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		t.Fatalf("journal mode %q: %v", mode, err)
+	}
+	if err := first.SaveSession("meeting", "meeting", "es"); err != nil {
+		t.Fatal(err)
+	}
+	errors := make(chan error, 1)
+	go func() {
+		for i := 0; i < 50; i++ {
+			if _, err := first.InsertSegment("meeting", TranscriptSegment{Track: TrackMicrophone, Status: SegmentOK, Text: "hola"}); err != nil {
+				errors <- err
+				return
+			}
+		}
+		errors <- nil
+	}()
+	topic, err := second.CreateTopic("Mientras graba", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.TopicByIDOrName(topic.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errors; err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestRecentSessionsByTopic(t *testing.T) {
 	s := openTestStore(t)

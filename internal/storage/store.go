@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,8 +24,9 @@ import (
 // copies the file, can read it. Move it to the Secret Service if that stops being
 // acceptable; nothing else in this file has to change.
 type Store struct {
-	db   *sql.DB
-	path string
+	db      *sql.DB
+	path    string
+	version int
 }
 
 const (
@@ -89,6 +91,14 @@ func OpenAt(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec("PRAGMA busy_timeout = 5000"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec("PRAGMA journal_mode = WAL"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	// Schema lives in migrations/*.sql, applied here on every start so an
 	// installed app upgrades the database it already has.
 	if err := migrate(db); err != nil {
@@ -102,9 +112,56 @@ func OpenAt(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, path: path}, nil
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, path: path, version: version}, nil
 }
 
+// OpenExisting never creates or migrates a database. MCP uses it independently of Wails.
+func OpenExisting(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("base de Sonara ausente: abrí Sonara al menos una vez: %w", err)
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: absolute}
+	q := uri.Query()
+	q.Set("mode", "rw")
+	uri.RawQuery = q.Encode()
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	for _, pragma := range []string{"PRAGMA busy_timeout = 5000", "PRAGMA foreign_keys = ON"} {
+		if _, err = db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	var version int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		db.Close()
+		return nil, err
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if version > migrations[len(migrations)-1].version {
+		db.Close()
+		return nil, fmt.Errorf("base de Sonara versión %d más nueva: actualizá Sonara", version)
+	}
+	return &Store{db: db, path: path, version: version}, nil
+}
+
+func (s *Store) Version() int { return s.version }
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) Setting(key string) string {
