@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 
@@ -391,13 +392,14 @@ func (s *Store) VisualContext(sessionID string) string {
 
 // SessionSummary is one row of the session list the UI shows.
 type SessionSummary struct {
-	ID        string `json:"id"`
-	StartedAt string `json:"startedAt"`
-	Mode      string `json:"mode"`
-	Language  string `json:"language"`
-	Messages  int    `json:"messages"`
-	Preview   string `json:"preview"`
-	Title     string `json:"title"`
+	ID        string     `json:"id"`
+	StartedAt string     `json:"startedAt"`
+	Mode      string     `json:"mode"`
+	Language  string     `json:"language"`
+	Messages  int        `json:"messages"`
+	Preview   string     `json:"preview"`
+	Title     string     `json:"title"`
+	Topics    []TopicRef `json:"topics"`
 }
 
 // SessionViewMessage is a saved message shown when a session is reopened.
@@ -431,14 +433,18 @@ func (s *Store) SessionMessages(sessionID string) ([]SessionViewMessage, error) 
 	return messages, rows.Err()
 }
 
-func (s *Store) RecentSessions(limit int) ([]SessionSummary, error) {
+func (s *Store) RecentSessions(limit int, topicID ...string) ([]SessionSummary, error) {
+	filter := ""
+	if len(topicID) > 0 {
+		filter = topicID[0]
+	}
 	rows, err := s.db.Query(`
 		SELECT s.id, s.started_at, s.mode, s.language, s.title,
 		       (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id)
 		         + (SELECT COUNT(*) FROM transcript_segments t WHERE t.session_id = s.id AND t.status = 'ok'),
 		       COALESCE((SELECT m.text FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.id ASC LIMIT 1),
 		                (SELECT t.text FROM transcript_segments t WHERE t.session_id = s.id AND t.status = 'ok' ORDER BY t.start_ms, t.id LIMIT 1), '')
-		FROM sessions s ORDER BY s.started_at DESC LIMIT ?`, limit)
+		FROM sessions s WHERE (? = '' OR EXISTS (SELECT 1 FROM topic_sessions ts WHERE ts.session_id = s.id AND ts.topic_id = ?)) ORDER BY s.started_at DESC, s.id DESC LIMIT ?`, filter, filter, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -452,12 +458,54 @@ func (s *Store) RecentSessions(limit int) ([]SessionSummary, error) {
 		item.Preview = strutil.Truncate(item.Preview, 120)
 		sessions = append(sessions, item)
 	}
-	return sessions, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range sessions {
+		topics, err := s.db.Query("SELECT t.id,t.name FROM topics t JOIN topic_sessions ts ON ts.topic_id=t.id WHERE ts.session_id=? ORDER BY t.name COLLATE NOCASE", sessions[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		sessions[i].Topics = []TopicRef{}
+		for topics.Next() {
+			var ref TopicRef
+			if err := topics.Scan(&ref.ID, &ref.Name); err != nil {
+				topics.Close()
+				return nil, err
+			}
+			sessions[i].Topics = append(sessions[i].Topics, ref)
+		}
+		err = topics.Err()
+		topics.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return sessions, nil
 }
 
 func (s *Store) SaveTitle(sessionID, title string) error {
-	_, err := s.db.Exec("UPDATE sessions SET title = ? WHERE id = ?", title, sessionID)
+	_, err := s.db.Exec("UPDATE sessions SET title = ? WHERE id = ? AND title = ''", title, sessionID)
 	return err
+}
+
+// RenameSession sets a manual title that automatic titling cannot overwrite.
+func (s *Store) RenameSession(sessionID, title string) error {
+	title = strings.TrimSpace(title)
+	if utf8.RuneCountInString(title) < 1 || utf8.RuneCountInString(title) > 120 || strings.ContainsAny(title, "\r\n") {
+		return fmt.Errorf("título: debe tener 1–120 caracteres sin saltos de línea")
+	}
+	result, err := s.db.Exec("UPDATE sessions SET title = ? WHERE id = ?", title, sessionID)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("conversación %q no existe", sessionID)
+	}
+	return nil
 }
 
 // NeedsTitle reports whether a session is still unnamed. Titling costs a model
