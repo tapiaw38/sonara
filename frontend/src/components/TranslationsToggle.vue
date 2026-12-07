@@ -10,11 +10,11 @@ const collapsed = defineModel<boolean>({ default: false })
     class="translations-switch"
     :class="{ active: !collapsed }"
     :aria-pressed="!collapsed"
-    :aria-label="collapsed ? 'Mostrar traducciones' : 'Comprimir traducciones'"
+    :aria-label="collapsed ? 'Mostrar traducciones' : 'Ocultar traducciones'"
     :title="
       collapsed
-        ? 'Traducciones comprimidas: tocá para mostrarlas todas'
-        : 'Traducciones visibles: tocá para comprimirlas y abrir sólo las que necesites'
+        ? 'Traducciones ocultas: tocá para mostrarlas todas'
+        : 'Traducciones visibles: tocá para ocultarlas y abrir sólo las que necesites'
     "
     @click="collapsed = !collapsed"
   >

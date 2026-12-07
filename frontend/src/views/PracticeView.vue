@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { PracticeRealtime, StopPractice } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import TranscriptTurnText from '../components/TranscriptTurnText.vue'
+import TranslationsToggle from '../components/TranslationsToggle.vue'
 import { usePanelResize } from '../composables/usePanelResize'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
@@ -18,6 +19,14 @@ const busy = ref(false)
 const phase = ref<Phase>('idle')
 const message = ref('')
 const voiceNote = ref('')
+// Each panel folds its translations on its own; a folded turn opens by itself.
+function storedToggle(key: string) {
+  const value = ref(localStorage.getItem(key) === '1')
+  watch(value, (collapsed) => localStorage.setItem(key, collapsed ? '1' : '0'))
+  return value
+}
+const collapseSuggestionTranslations = storedToggle('sonara-practice-collapse-suggestions')
+const collapseTranscriptTranslations = storedToggle('sonara-practice-collapse-transcripts')
 type BilingualText = {
   turnId: number
   original: string
@@ -229,13 +238,16 @@ onBeforeUnmount(() => {
         :class="{ resizing: suggestionResize.resizing.value }"
         :style="suggestionResize.style.value"
       >
-        <div class="panel-heading">Respuesta sugerida</div>
+        <div class="panel-heading">
+          <span>Respuesta sugerida</span>
+          <TranslationsToggle v-model="collapseSuggestionTranslations" />
+        </div>
         <div ref="suggestionPanel" class="transcript-body" role="log">
           <p v-if="!suggestions.length" class="transcript-text">
             Tu respuesta sugerida aparecerá acá.
           </p>
           <div v-for="entry in suggestions" :key="entry.turnId" class="practice-entry">
-            <TranscriptTurnText :entry="entry" />
+            <TranscriptTurnText :entry="entry" :collapsed="collapseSuggestionTranslations" />
           </div>
         </div>
         <div
@@ -258,11 +270,14 @@ onBeforeUnmount(() => {
         :class="{ resizing: questionResize.resizing.value }"
         :style="questionResize.style.value"
       >
-        <div class="panel-heading">Transcripción</div>
+        <div class="panel-heading">
+          <span>Transcripción</span>
+          <TranslationsToggle v-model="collapseTranscriptTranslations" />
+        </div>
         <div ref="transcriptPanel" class="transcript-body" role="log">
           <p v-if="!transcripts.length" class="transcript-text">Esperando al simulador…</p>
           <div v-for="entry in transcripts" :key="entry.turnId" class="practice-entry">
-            <TranscriptTurnText :entry="entry" />
+            <TranscriptTurnText :entry="entry" :collapsed="collapseTranscriptTranslations" />
           </div>
         </div>
         <div
@@ -305,6 +320,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.practice-results .translations-switch {
+  margin-right: 0;
+}
 .practice {
   align-content: start;
   display: grid;
