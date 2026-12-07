@@ -3,10 +3,13 @@
 package main
 
 import (
+	"context"
 	"embed"
+	"fmt"
 	"os"
 
 	"sonara/internal/app"
+	"sonara/internal/mcpserver"
 )
 
 //go:embed all:frontend/dist
@@ -16,6 +19,13 @@ var assets embed.FS
 var appIcon []byte
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		if err := mcpserver.Run(context.Background()); err != nil {
+			fmt.Fprintln(os.Stderr, "Sonara MCP:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := app.Run(assets, appIcon); err != nil {
 		println("Error:", err.Error())
 		os.Exit(1)

@@ -43,15 +43,18 @@ func New(access Access) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "Sonara", Version: "1.0.0"}, nil)
 	readonly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{Name: "list_topics", Description: "Listar temas y su actividad", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in struct{}) (*mcp.CallToolResult, topicsOutput, error) {
-		if err := requireTopics(access.Reader); err != nil {
+		if err := requireTopics(access); err != nil {
 			return nil, topicsOutput{}, err
 		}
 		topics, err := access.Reader.Topics()
 		return nil, topicsOutput{Topics: topics}, err
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "list_conversations", Description: "Listar conversaciones guardadas con filtros", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, conversationsOutput, error) {
+		if access.Err != nil {
+			return nil, conversationsOutput{}, access.Err
+		}
 		if in.Topic != "" {
-			if err := requireTopics(access.Reader); err != nil {
+			if err := requireTopics(access); err != nil {
 				return nil, conversationsOutput{}, err
 			}
 		}
@@ -59,12 +62,18 @@ func New(access Access) *mcp.Server {
 		return nil, conversationsOutput{Conversations: items}, err
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_conversation", Description: "Leer turnos paginados de una conversación", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in conversationInput) (*mcp.CallToolResult, storage.Conversation, error) {
+		if access.Err != nil {
+			return nil, storage.Conversation{}, access.Err
+		}
 		c, err := access.Reader.GetConversation(in.ID, in.Offset, in.MaxChars)
 		return nil, c, err
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "search_conversations", Description: "Buscar texto en conversaciones", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in searchInput) (*mcp.CallToolResult, searchOutput, error) {
+		if access.Err != nil {
+			return nil, searchOutput{}, access.Err
+		}
 		if in.Topic != "" {
-			if err := requireTopics(access.Reader); err != nil {
+			if err := requireTopics(access); err != nil {
 				return nil, searchOutput{}, err
 			}
 		}
@@ -74,14 +83,23 @@ func New(access Access) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "get_topic_context", Description: "Leer el contexto de un tema con presupuesto", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {
 		Topic    string `json:"topic"`
 		MaxChars int    `json:"maxChars,omitempty"`
-	}) (*mcp.CallToolResult, storage.TopicContext, error) { if err := requireTopics(access.Reader); err != nil {
-		return nil, storage.TopicContext{}, err
-	}; c, err := access.Reader.GetTopicContext(in.Topic, in.MaxChars); return nil, c, err })
+	}) (*mcp.CallToolResult, storage.TopicContext, error) {
+		if err := requireTopics(access); err != nil {
+			return nil, storage.TopicContext{}, err
+		}
+		c, err := access.Reader.GetTopicContext(in.Topic, in.MaxChars)
+		return nil, c, err
+	})
+	registerOrganization(s, access)
+	registerPrompts(s, access)
 	return s
 }
 
-func requireTopics(r storage.Reader) error {
-	if r.Version() < 8 {
+func requireTopics(a Access) error {
+	if a.Err != nil {
+		return a.Err
+	}
+	if a.Reader.Version() < 8 {
 		return fmt.Errorf("abrí Sonara para actualizar la base de datos antes de usar temas")
 	}
 	return nil

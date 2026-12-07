@@ -49,7 +49,15 @@ func (r Reader) ListConversations(f ConversationFilter) ([]SessionSummary, error
 		}
 		topicID = t.ID
 	}
-	rows, err := r.store.db.Query(`SELECT id FROM sessions WHERE (?='' OR mode=?) AND (?='' OR started_at>=?) AND (?='' OR started_at<=?) AND (?='' OR EXISTS(SELECT 1 FROM topic_sessions WHERE session_id=sessions.id AND topic_id=?)) ORDER BY started_at DESC,id DESC LIMIT ?`, f.Mode, f.Mode, f.Since, f.Since, f.Until, f.Until, topicID, topicID, limit)
+	query := `SELECT id FROM sessions WHERE (?='' OR mode=?) AND (?='' OR started_at>=?) AND (?='' OR started_at<=?)`
+	args := []any{f.Mode, f.Mode, f.Since, f.Since, f.Until, f.Until}
+	if topicID != "" {
+		query += ` AND EXISTS(SELECT 1 FROM topic_sessions WHERE session_id=sessions.id AND topic_id=?)`
+		args = append(args, topicID)
+	}
+	query += ` ORDER BY started_at DESC,id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := r.store.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +87,12 @@ func (r Reader) ListConversations(f ConversationFilter) ([]SessionSummary, error
 }
 
 func (s *Store) sessionSummary(id string) (SessionSummary, error) {
+	if s.version < 8 {
+		var item SessionSummary
+		err := s.db.QueryRow(`SELECT id,started_at,mode,language,title,(SELECT COUNT(*) FROM messages WHERE session_id=sessions.id)+(SELECT COUNT(*) FROM transcript_segments WHERE session_id=sessions.id),'' FROM sessions WHERE id=?`, id).Scan(&item.ID, &item.StartedAt, &item.Mode, &item.Language, &item.Title, &item.Messages, &item.Preview)
+		item.Topics = []TopicRef{}
+		return item, err
+	}
 	// Reuse the list's previews/counts and topic refs without leaking other tables.
 	rows, err := s.RecentSessions(1000000)
 	if err != nil {
@@ -201,7 +215,19 @@ func (r Reader) SearchConversations(query, topic, mode string, limit int) ([]Sea
 	escaped := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(query)
 	pattern := "%" + escaped + "%"
 	// lower() in SQLite only handles ASCII; the final fold uses Go Unicode.
-	rows, err := r.store.db.Query(`SELECT s.id,s.title,s.started_at,s.mode,m.text FROM sessions s JOIN messages m ON m.session_id=s.id WHERE (?='' OR s.mode=?) AND (?='' OR EXISTS(SELECT 1 FROM topic_sessions ts WHERE ts.session_id=s.id AND ts.topic_id=?)) AND lower(m.text) LIKE lower(?) ESCAPE '\' UNION ALL SELECT s.id,s.title,s.started_at,s.mode,t.text FROM sessions s JOIN transcript_segments t ON t.session_id=s.id WHERE t.status='ok' AND (?='' OR s.mode=?) AND (?='' OR EXISTS(SELECT 1 FROM topic_sessions ts WHERE ts.session_id=s.id AND ts.topic_id=?)) AND lower(t.text) LIKE lower(?) ESCAPE '\'`, mode, mode, topicID, topicID, pattern, mode, mode, topicID, topicID, pattern)
+	filter := ""
+	args := []any{mode, mode}
+	if topicID != "" {
+		filter = ` AND EXISTS(SELECT 1 FROM topic_sessions ts WHERE ts.session_id=s.id AND ts.topic_id=?)`
+		args = append(args, topicID)
+	}
+	querySQL := `SELECT s.id,s.title,s.started_at,s.mode,m.text FROM sessions s JOIN messages m ON m.session_id=s.id WHERE (?='' OR s.mode=?)` + filter + ` AND lower(m.text) LIKE lower(?) ESCAPE '\' UNION ALL SELECT s.id,s.title,s.started_at,s.mode,t.text FROM sessions s JOIN transcript_segments t ON t.session_id=s.id WHERE t.status='ok' AND (?='' OR s.mode=?)` + filter + ` AND lower(t.text) LIKE lower(?) ESCAPE '\'`
+	args = append(args, pattern, mode, mode)
+	if topicID != "" {
+		args = append(args, topicID)
+	}
+	args = append(args, pattern)
+	rows, err := r.store.db.Query(querySQL, args...)
 	if err != nil {
 		return nil, err
 	}

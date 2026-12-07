@@ -8,4 +8,5 @@ import "sonara/internal/storage"
 type Access struct {
 	Reader    storage.Reader
 	Organizer storage.Organizer
+	Err       error // OpenExisting failure, returned by every tool without creating a database.
 }
