@@ -67,7 +67,7 @@ const tabs: { id: SettingsTab; label: string }[] = [
   { id: 'uso', label: 'Uso' },
   { id: 'claves', label: 'Claves' },
   { id: 'audio', label: 'Audio' },
-  { id: 'mcp', label: 'Conexión MCP' },
+  { id: 'mcp', label: 'MCP' },
 ]
 const tabStorageKey = 'sonara.settingsTab'
 const storedTab = localStorage.getItem(tabStorageKey)
@@ -87,17 +87,26 @@ async function loadMCP() {
     mcpMessage.value = String(error)
   }
 }
-async function copyMCP(value: string) {
+const copied = ref('')
+let copiedTimer = 0
+async function copyMCP(value: string, which: string) {
+  mcpMessage.value = ''
   try {
     await navigator.clipboard.writeText(value)
-    mcpMessage.value = 'Copiado al portapapeles.'
+    copied.value = which
+    window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => (copied.value = ''), 1400)
   } catch (error) {
     mcpMessage.value = String(error)
   }
 }
-watch(show, (open) => {
-  if (open) void loadMCP()
-})
+watch(
+  show,
+  (open) => {
+    if (open) void loadMCP()
+  },
+  { immediate: true },
+)
 
 // Which providers have a key, so the dropdowns can flag the missing ones.
 const ready = ref({
@@ -739,27 +748,137 @@ onMounted(async () => {
         aria-labelledby="settings-tab-mcp"
       >
         <h3>Conexión MCP</h3>
-        <p>
-          El cliente MCP enviará las transcripciones que consulte a su proveedor de IA. Registrá
-          sólo clientes de confianza.
-        </p>
-        <p>
-          La IA puede consultar, buscar, resumir y preguntar (con la IA del cliente, sin gastar
-          créditos de Sonara), crear, editar y borrar temas, asignar o quitar conversaciones y
-          renombrarlas.
-        </p>
-        <p>
-          No puede borrar conversaciones ni modificar mensajes, transcripciones o ajustes. Tampoco
-          recibe claves de API ni registros de consumo.
-        </p>
-        <label for="mcp-claude">Claude Code</label>
-        <textarea id="mcp-claude" :value="mcpCommand" readonly rows="2" />
-        <button type="button" @click="copyMCP(mcpCommand)">Copiar comando</button>
-        <label for="mcp-json">Otros clientes (mcpServers)</label>
-        <textarea id="mcp-json" :value="mcpJSON" readonly rows="8" />
-        <button type="button" @click="copyMCP(mcpJSON)">Copiar JSON</button>
-        <small v-if="mcpMessage" role="status">{{ mcpMessage }}</small>
+        <small class="provider-hint"
+          >Conectá Claude Code u otro cliente MCP para preguntar sobre tus conversaciones y
+          organizarlas en temas. Corre en tu equipo, sin abrir puertos.</small
+        >
+        <div class="mcp-permissions">
+          <div>
+            <span class="mcp-permissions-title ok">Puede</span>
+            <ul>
+              <li>Consultar, buscar y leer conversaciones</li>
+              <li>Resumir y responder preguntas</li>
+              <li>Crear, editar y borrar temas</li>
+              <li>Asignar conversaciones y renombrarlas</li>
+            </ul>
+          </div>
+          <div>
+            <span class="mcp-permissions-title no">Nunca</span>
+            <ul>
+              <li>Borrar conversaciones</li>
+              <li>Cambiar mensajes o transcripciones</li>
+              <li>Ver claves de API, ajustes o consumo</li>
+              <li>Gastar créditos de tus proveedores</li>
+            </ul>
+          </div>
+        </div>
+        <label>Claude Code</label>
+        <div class="mcp-snippet">
+          <pre id="mcp-claude">{{ mcpCommand || '…' }}</pre>
+          <button
+            type="button"
+            class="copy-code-button"
+            :disabled="!mcpCommand"
+            @click="copyMCP(mcpCommand, 'claude')"
+          >
+            {{ copied === 'claude' ? 'Copiado' : 'Copiar' }}
+          </button>
+        </div>
+        <label>Otros clientes <span>mcpServers</span></label>
+        <div class="mcp-snippet">
+          <pre id="mcp-json">{{ mcpJSON || '…' }}</pre>
+          <button
+            type="button"
+            class="copy-code-button"
+            :disabled="!mcpJSON"
+            @click="copyMCP(mcpJSON, 'json')"
+          >
+            {{ copied === 'json' ? 'Copiado' : 'Copiar' }}
+          </button>
+        </div>
+        <small class="provider-hint mcp-privacy"
+          >Lo que consulte el cliente se envía a su proveedor de IA. Registrá sólo clientes de
+          confianza. Los cambios hechos por MCP aparecen al volver a esta ventana.</small
+        >
+        <small v-if="mcpMessage" class="provider-error" role="alert">{{ mcpMessage }}</small>
       </div>
     </section>
   </div>
 </template>
+
+<style scoped>
+.mcp-permissions {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mcp-permissions > div {
+  padding: 11px 13px;
+  border: 1px solid #2a2f35;
+  border-radius: 10px;
+  background: #101318;
+}
+.mcp-permissions-title {
+  font-size: 10px;
+  font-weight: 700;
+}
+.mcp-permissions-title.ok {
+  color: #48b494;
+}
+.mcp-permissions-title.no {
+  color: #d99aa8;
+}
+.mcp-permissions ul {
+  margin: 7px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  list-style: none;
+}
+.mcp-permissions li {
+  color: #aeb3bc;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.mcp-permissions li::before {
+  margin-right: 6px;
+  color: #48b494;
+  content: '✓';
+}
+.mcp-permissions > div:last-child li::before {
+  color: #d99aa8;
+  content: '✕';
+}
+.settings-section > label span {
+  color: #777f89;
+  font:
+    400 9px 'DM Mono',
+    monospace;
+}
+.mcp-snippet {
+  position: relative;
+}
+.mcp-snippet pre {
+  margin: 0;
+  padding: 11px 70px 11px 11px;
+  overflow-x: auto;
+  border: 1px solid #353b42;
+  border-radius: 8px;
+  color: #cfd3d9;
+  background: #0d1014;
+  font:
+    10px/1.55 'DM Mono',
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mcp-snippet .copy-code-button {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+.mcp-privacy {
+  margin-top: 12px;
+}
+</style>

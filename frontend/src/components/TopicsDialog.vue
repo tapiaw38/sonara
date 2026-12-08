@@ -1,34 +1,45 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { CreateTopic, DeleteTopic, UpdateTopic } from '../../wailsjs/go/app/App'
 import type { storage } from '../../wailsjs/go/models'
 
 const props = defineProps<{ topics: storage.Topic[] }>()
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ (event: 'changed'): void }>()
+
+const descriptionMaxChars = 4000
 const editing = ref('')
 const name = ref('')
 const description = ref('')
 const error = ref('')
+const status = ref('')
 const saving = ref(false)
+const confirmingDelete = ref('')
+const nameInput = ref<HTMLInputElement | null>(null)
 
 function edit(topic?: storage.Topic) {
   editing.value = topic?.id ?? ''
   name.value = topic?.name ?? ''
   description.value = topic?.description ?? ''
   error.value = ''
+  confirmingDelete.value = ''
+  if (topic) void nextTick(() => nameInput.value?.focus())
 }
 watch(show, (open) => {
-  if (open) edit()
+  if (!open) return
+  edit()
+  status.value = ''
+  void nextTick(() => nameInput.value?.focus())
 })
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || !name.value.trim()) return
   saving.value = true
   error.value = ''
   try {
-    if (editing.value) await UpdateTopic(editing.value, name.value, description.value)
-    else await CreateTopic(name.value, description.value)
+    if (editing.value) await UpdateTopic(editing.value, name.value.trim(), description.value)
+    else await CreateTopic(name.value.trim(), description.value)
+    status.value = editing.value ? 'Tema actualizado' : 'Tema creado'
     emit('changed')
     edit()
   } catch (cause) {
@@ -37,12 +48,18 @@ async function save() {
     saving.value = false
   }
 }
+
 async function remove(topic: storage.Topic) {
-  if (!window.confirm(`¿Borrar el tema «${topic.name}»? Sus conversaciones se conservan.`)) return
+  if (confirmingDelete.value !== topic.id) {
+    confirmingDelete.value = topic.id
+    return
+  }
   error.value = ''
   try {
     await DeleteTopic(topic.id)
     if (editing.value === topic.id) edit()
+    confirmingDelete.value = ''
+    status.value = `«${topic.name}» borrado; sus conversaciones siguen guardadas`
     emit('changed')
   } catch (cause) {
     error.value = String(cause)
@@ -52,36 +69,205 @@ async function remove(topic: storage.Topic) {
 
 <template>
   <div v-if="show" class="modal-overlay" @click.self="show = false" @keydown.esc="show = false">
-    <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="topics-title">
+    <section
+      class="settings-dialog session-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="topics-title"
+    >
       <header class="dialog-header">
-        <h2 id="topics-title">Temas</h2>
+        <div>
+          <p class="eyebrow">ORGANIZACIÓN</p>
+          <h2 id="topics-title">Temas</h2>
+          <p>Agrupá conversaciones por épica o proyecto y dale contexto a la IA por MCP.</p>
+        </div>
         <button class="dialog-close" aria-label="Cerrar temas" @click="show = false">×</button>
       </header>
-      <div class="settings-section">
-        <ul aria-label="Temas">
-          <li v-for="topic in props.topics" :key="topic.id">
-            {{ topic.name }} · {{ topic.conversations }} conversaciones
-            <button type="button" :aria-label="`Editar ${topic.name}`" @click="edit(topic)">
-              Editar
+
+      <ul v-if="props.topics.length" class="topic-cards" aria-label="Temas">
+        <li
+          v-for="topic in props.topics"
+          :key="topic.id"
+          class="topic-card"
+          :class="{ editing: editing === topic.id }"
+        >
+          <div class="topic-card-main">
+            <strong>{{ topic.name }}</strong>
+            <span class="topic-count"
+              >{{ topic.conversations }}
+              {{ topic.conversations === 1 ? 'conversación' : 'conversaciones' }}</span
+            >
+            <small v-if="topic.description">{{ topic.description }}</small>
+          </div>
+          <div class="topic-card-actions">
+            <button
+              type="button"
+              class="row-action"
+              title="Editar"
+              :aria-label="`Editar ${topic.name}`"
+              @click="edit(topic)"
+            >
+              ✎
             </button>
-            <button type="button" :aria-label="`Borrar ${topic.name}`" @click="remove(topic)">
-              Borrar
+            <button
+              type="button"
+              class="row-action danger"
+              :class="{ confirming: confirmingDelete === topic.id }"
+              :title="confirmingDelete === topic.id ? 'Tocá de nuevo para borrar' : 'Borrar'"
+              :aria-label="
+                confirmingDelete === topic.id
+                  ? `Confirmar borrar ${topic.name}`
+                  : `Borrar ${topic.name}`
+              "
+              @click="remove(topic)"
+            >
+              {{ confirmingDelete === topic.id ? '¿Borrar?' : '×' }}
             </button>
-          </li>
-        </ul>
-        <form @submit.prevent="save">
-          <h3>{{ editing ? 'Editar tema' : 'Nuevo tema' }}</h3>
-          <label for="topic-name">Nombre</label>
-          <input id="topic-name" v-model="name" required maxlength="80" />
-          <label for="topic-description">Descripción para la IA</label>
-          <textarea id="topic-description" v-model="description" maxlength="4000" rows="4" />
-          <button type="submit" :disabled="saving">
-            {{ editing ? 'Guardar cambios' : 'Crear tema' }}
-          </button>
-          <button v-if="editing" type="button" @click="edit()">Cancelar edición</button>
-          <small v-if="error" role="alert" class="provider-error">{{ error }}</small>
-        </form>
-      </div>
+          </div>
+        </li>
+      </ul>
+      <p v-else class="topics-empty">
+        Todavía no hay temas. Creá uno y arrastrá conversaciones desde la barra lateral.
+      </p>
+
+      <form class="session-setup-form topic-form" @submit.prevent="save">
+        <h3>{{ editing ? 'Editar tema' : 'Nuevo tema' }}</h3>
+        <label for="topic-name">Nombre</label>
+        <input
+          id="topic-name"
+          ref="nameInput"
+          v-model="name"
+          required
+          maxlength="80"
+          placeholder="Ej. Épica pagos"
+        />
+        <label for="topic-description"
+          >Descripción para la IA
+          <span>{{ description.length }}/{{ descriptionMaxChars }}</span></label
+        >
+        <textarea
+          id="topic-description"
+          v-model="description"
+          :maxlength="descriptionMaxChars"
+          rows="5"
+          placeholder="Objetivo, personas involucradas, glosario… La IA lo recibe junto con las conversaciones del tema."
+        />
+        <small v-if="error" role="alert" class="provider-error">{{ error }}</small>
+        <div class="dialog-actions">
+          <span role="status">{{ status }}</span>
+          <span class="topic-form-buttons">
+            <button v-if="editing" type="button" class="ghost-button" @click="edit()">
+              Cancelar
+            </button>
+            <button type="submit" class="primary-action" :disabled="saving || !name.trim()">
+              {{ saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear tema' }}
+            </button>
+          </span>
+        </div>
+      </form>
     </section>
   </div>
 </template>
+
+<style scoped>
+.topic-cards {
+  margin: 0 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+.topic-card {
+  padding: 11px 13px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid #2a2f35;
+  border-radius: 10px;
+  background: #101318;
+}
+.topic-card.editing {
+  border-color: #2f6b5b;
+}
+.topic-card-main {
+  flex: 1;
+  min-width: 0;
+}
+.topic-card-main strong {
+  color: #dfe2e6;
+  font-size: 12px;
+  font-weight: 600;
+}
+.topic-count {
+  margin-left: 8px;
+  color: #6c727b;
+  font:
+    9px 'DM Mono',
+    monospace;
+}
+.topic-card-main small {
+  margin-top: 5px;
+  display: -webkit-box;
+  overflow: hidden;
+  color: #818892;
+  font-size: 10px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.topic-card-actions {
+  display: flex;
+  gap: 2px;
+}
+.row-action {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: #8a8c9a;
+  background: transparent;
+  font-size: 12px;
+}
+.row-action:hover {
+  color: #dfe2e6;
+  background: #22262c;
+}
+.row-action.danger:hover,
+.row-action.confirming {
+  color: #f1d9e0;
+  background: rgb(99 61 77 / 0.9);
+  font-size: 10px;
+}
+.topics-empty {
+  margin: 0 0 4px;
+  padding: 14px;
+  border: 1px dashed #2a2f35;
+  border-radius: 10px;
+  color: #818892;
+  font-size: 11px;
+  text-align: center;
+}
+.topic-form {
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid #2a2f35;
+}
+.topic-form h3 {
+  margin: 0;
+  color: #dfe2e6;
+  font-size: 12px;
+}
+.topic-form-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.topic-form-buttons .ghost-button {
+  padding: 8px 12px;
+  font-size: 10px;
+}
+.primary-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+</style>

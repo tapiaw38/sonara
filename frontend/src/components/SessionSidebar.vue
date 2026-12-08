@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import type { SessionRow } from '../types'
 import type { storage } from '../../wailsjs/go/models'
 
-defineProps<{
+const props = defineProps<{
   assistantModeLabel: string
   startedAt: string
   sessions: SessionRow[]
@@ -32,29 +32,172 @@ const resizing = defineModel<boolean>('resizing', { default: false })
 const sidebar = ref<HTMLElement | null>(null)
 const sidebarDrag = ref<{ pointerId: number; startX: number; startWidth: number } | null>(null)
 const showMobileSessions = ref(false)
-const assigningID = ref('')
-const chosenTopics = ref<string[]>([])
-const renamingID = ref('')
-const titleDraft = ref('')
 
-function editTopics(row: SessionRow) {
+// Sessions grouped by topic when no topic is picked. A session in two topics
+// shows up in both groups; the "Sin tema" group holds the rest.
+type Group = { id: string; name: string; rows: SessionRow[] }
+const NO_TOPIC = ''
+const groups = computed<Group[]>(() => {
+  if (props.selectedTopic) {
+    const topic = props.topics.find((item) => item.id === props.selectedTopic)
+    return [{ id: props.selectedTopic, name: topic?.name ?? '', rows: props.sessions }]
+  }
+  const result: Group[] = props.topics.map((topic) => ({
+    id: topic.id,
+    name: topic.name,
+    rows: props.sessions.filter((row) => row.topics?.some((item) => item.id === topic.id)),
+  }))
+  result.push({
+    id: NO_TOPIC,
+    name: 'Sin tema',
+    rows: props.sessions.filter((row) => !row.topics?.length),
+  })
+  return result.filter((group) => group.rows.length || group.id !== NO_TOPIC)
+})
+
+const collapsedKey = 'sonara-collapsed-topics'
+const collapsed = ref<string[]>(JSON.parse(localStorage.getItem(collapsedKey) || '[]'))
+function toggleGroup(id: string) {
+  collapsed.value = collapsed.value.includes(id)
+    ? collapsed.value.filter((item) => item !== id)
+    : [...collapsed.value, id]
+  localStorage.setItem(collapsedKey, JSON.stringify(collapsed.value))
+}
+const isCollapsed = (id: string) => !props.selectedTopic && collapsed.value.includes(id)
+
+function topicIDs(row: SessionRow) {
+  return row.topics?.map((topic) => topic.id) ?? []
+}
+
+// Dragging a row onto a topic (a badge or a group) moves it there out of the
+// group it was dragged from; with Ctrl held it is added and keeps the old one.
+// Pointer events instead of HTML5 drag and drop: WebKitGTK's native drag is
+// unreliable inside Wails, and this matches how the resizers already work.
+type Drag = {
+  pointerId: number
+  row: SessionRow
+  from: string
+  startX: number
+  startY: number
+  x: number
+  y: number
+  active: boolean
+  over: string | null
+  copy: boolean
+}
+const drag = ref<Drag | null>(null)
+let suppressClick = false
+
+function startRowDrag(event: PointerEvent, row: SessionRow, from: string) {
+  if (event.button !== 0 || renamingID.value === row.id) return
+  drag.value = {
+    pointerId: event.pointerId,
+    row,
+    from,
+    startX: event.clientX,
+    startY: event.clientY,
+    x: event.clientX,
+    y: event.clientY,
+    active: false,
+    over: null,
+    copy: false,
+  }
+  window.addEventListener('pointermove', moveRowDrag)
+  window.addEventListener('pointerup', endRowDrag)
+  window.addEventListener('pointercancel', cancelRowDrag)
+}
+
+function dropTargetAt(x: number, y: number) {
+  const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drop-topic]')
+  return element ? (element.dataset.dropTopic ?? null) : null
+}
+
+function moveRowDrag(event: PointerEvent) {
+  const current = drag.value
+  if (!current || current.pointerId !== event.pointerId) return
+  current.x = event.clientX
+  current.y = event.clientY
+  current.copy = event.ctrlKey || event.metaKey
+  if (!current.active && Math.hypot(current.x - current.startX, current.y - current.startY) > 5)
+    current.active = true
+  if (current.active) current.over = dropTargetAt(current.x, current.y)
+}
+
+function stopListening() {
+  window.removeEventListener('pointermove', moveRowDrag)
+  window.removeEventListener('pointerup', endRowDrag)
+  window.removeEventListener('pointercancel', cancelRowDrag)
+}
+
+function endRowDrag(event: PointerEvent) {
+  const current = drag.value
+  if (!current || current.pointerId !== event.pointerId) return
+  stopListening()
+  drag.value = null
+  if (!current.active) return
+  suppressClick = true
+  setTimeout(() => (suppressClick = false))
+  const target = current.over
+  if (target === null || target === current.from) return
+  const ids = topicIDs(current.row)
+  let next: string[]
+  if (target === NO_TOPIC) next = current.from ? ids.filter((id) => id !== current.from) : ids
+  else {
+    const kept = current.copy || !current.from ? ids : ids.filter((id) => id !== current.from)
+    next = kept.includes(target) ? kept : [...kept, target]
+  }
+  if (next.length !== ids.length || next.some((id) => !ids.includes(id)))
+    emit('set-session-topics', current.row.id, next)
+}
+
+function cancelRowDrag() {
+  stopListening()
+  drag.value = null
+}
+onBeforeUnmount(stopListening)
+
+const dragHint = computed(() => {
+  const current = drag.value
+  if (!current?.active) return ''
+  if (current.over === null || current.over === current.from) return 'Soltá sobre un tema'
+  if (current.over === NO_TOPIC) return current.from ? 'Quitar del tema' : 'Ya está sin tema'
+  const name = props.topics.find((topic) => topic.id === current.over)?.name ?? ''
+  return (current.copy || !current.from ? 'Agregar a ' : 'Mover a ') + name
+})
+
+// Assigning topics without the mouse: a small popover of toggleable badges.
+const assigningID = ref('')
+function toggleAssign(row: SessionRow) {
   assigningID.value = assigningID.value === row.id ? '' : row.id
-  chosenTopics.value = row.topics?.map((topic) => topic.id) ?? []
   renamingID.value = ''
 }
+function toggleTopic(row: SessionRow, id: string) {
+  const ids = topicIDs(row)
+  emit(
+    'set-session-topics',
+    row.id,
+    ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id],
+  )
+}
+
+const renamingID = ref('')
+const titleDraft = ref('')
+const titleInput = ref<HTMLInputElement[] | HTMLInputElement | null>(null)
 function editTitle(row: SessionRow) {
   renamingID.value = row.id
   titleDraft.value = row.title || ''
   assigningID.value = ''
+  void nextTick(() => {
+    const input = Array.isArray(titleInput.value) ? titleInput.value[0] : titleInput.value
+    input?.focus()
+    input?.select()
+  })
 }
-function saveTitle() {
-  if (!titleDraft.value.trim()) return
-  emit('rename-session', renamingID.value, titleDraft.value)
+function saveTitle(row: SessionRow) {
+  if (renamingID.value !== row.id) return
+  const title = titleDraft.value.trim()
   renamingID.value = ''
-}
-function saveTopics() {
-  emit('set-session-topics', assigningID.value, [...chosenTopics.value])
-  assigningID.value = ''
+  if (title && title !== row.title) emit('rename-session', row.id, title)
 }
 
 function setSidebarWidth(width: number) {
@@ -75,9 +218,9 @@ function startSidebarResize(event: PointerEvent) {
 }
 
 function resizeSidebar(event: PointerEvent) {
-  const drag = sidebarDrag.value
-  if (drag?.pointerId !== event.pointerId) return
-  setSidebarWidth(drag.startWidth + event.clientX - drag.startX)
+  const current = sidebarDrag.value
+  if (current?.pointerId !== event.pointerId) return
+  setSidebarWidth(current.startWidth + event.clientX - current.startX)
 }
 
 function stopSidebarResize(event: PointerEvent) {
@@ -98,6 +241,7 @@ function newSession() {
 }
 
 function openSession(id: string) {
+  if (suppressClick) return
   showMobileSessions.value = false
   emit('open-session', id)
 }
@@ -118,10 +262,16 @@ function sessionDate(row: SessionRow) {
 function sessionLabel(row: SessionRow) {
   return row.title || sessionDate(row)
 }
+
+function isOpen(row: SessionRow) {
+  return row.mode === 'meeting'
+    ? props.view === 'meeting' && row.id === props.meetingSessionId
+    : row.id === props.currentSessionId
+}
 </script>
 
 <template>
-  <aside ref="sidebar" class="sidebar">
+  <aside ref="sidebar" class="sidebar" :class="{ 'dragging-session': drag?.active }">
     <div class="section-label">SESIÓN</div>
     <div class="session-card active" aria-label="Sesión actual">
       <span class="session-icon">◉</span
@@ -146,8 +296,8 @@ function sessionLabel(row: SessionRow) {
       ▤
     </button>
     <div id="saved-sessions" class="session-history" :class="{ 'mobile-open': showMobileSessions }">
-      <div class="section-label">
-        GUARDADAS
+      <div class="section-label history-heading">
+        <span>GUARDADAS</span>
         <button
           class="session-refresh"
           title="Actualizar lista"
@@ -156,94 +306,171 @@ function sessionLabel(row: SessionRow) {
         >
           ↻
         </button>
+        <button
+          class="session-refresh topics-manage"
+          title="Administrar temas"
+          aria-label="Administrar temas"
+          @click="emit('manage-topics')"
+        >
+          + Tema
+        </button>
       </div>
-      <label for="session-topic-filter">Tema:</label>
-      <select
-        id="session-topic-filter"
-        :value="selectedTopic"
-        @change="emit('select-topic', ($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">Todas</option>
-        <option v-for="topic in topics" :key="topic.id" :value="topic.id">{{ topic.name }}</option>
-      </select>
-      <button type="button" @click="emit('manage-topics')">Administrar temas…</button>
-      <ul v-if="sessions.length" class="session-list">
-        <li
-          v-for="row in sessions"
-          :key="row.id"
-          class="session-row"
-          :class="{ current: row.mode !== 'meeting' && row.id === currentSessionId }"
+
+      <div class="topic-badges" role="toolbar" aria-label="Filtrar por tema">
+        <button
+          type="button"
+          class="topic-badge"
+          :class="{ active: !selectedTopic }"
+          :aria-pressed="!selectedTopic"
+          @click="emit('select-topic', '')"
+        >
+          Todas
+        </button>
+        <button
+          v-for="topic in topics"
+          :key="topic.id"
+          type="button"
+          class="topic-badge"
+          :class="{
+            active: selectedTopic === topic.id,
+            'drop-over': drag?.active && drag.over === topic.id,
+          }"
+          :data-drop-topic="topic.id"
+          :aria-pressed="selectedTopic === topic.id"
+          :title="topic.description || topic.name"
+          @click="emit('select-topic', selectedTopic === topic.id ? '' : topic.id)"
+        >
+          {{ topic.name }}<span class="badge-count">{{ topic.conversations }}</span>
+        </button>
+      </div>
+
+      <div v-if="sessions.length" class="session-list">
+        <section
+          v-for="group in groups"
+          :key="group.id || 'none'"
+          class="session-group"
+          :class="{ 'drop-over': drag?.active && drag.over === group.id }"
+          :data-drop-topic="group.id"
         >
           <button
-            class="session-open"
-            :disabled="
-              row.mode === 'meeting'
-                ? view === 'meeting' && row.id === meetingSessionId
-                : row.id === currentSessionId
-            "
-            :title="row.preview || 'Sesión sin mensajes'"
-            @click="openSession(row.id)"
+            v-if="!selectedTopic"
+            type="button"
+            class="group-heading"
+            :aria-expanded="!isCollapsed(group.id)"
+            @click="toggleGroup(group.id)"
           >
-            <strong
-              ><span v-if="row.mode === 'meeting'">◔ </span>{{ sessionLabel(row)
-              }}<span v-if="row.mode !== 'meeting' && row.id === currentSessionId">
-                · en curso</span
-              ></strong
-            >
-            <span v-for="topic in row.topics || []" :key="topic.id" class="topic-chip">{{
-              topic.name
+            <span class="group-caret" aria-hidden="true">{{
+              isCollapsed(group.id) ? '▸' : '▾'
             }}</span>
-            <small
-              >{{ sessionDate(row) }} · {{ row.messages }}
-              {{ row.mode === 'meeting' ? 'frag' : 'msg'
-              }}{{ row.title ? '' : ' · ' + row.mode }}</small
+            <span class="group-name">{{ group.name }}</span>
+            <span class="badge-count">{{ group.rows.length }}</span>
+          </button>
+          <ul v-show="!isCollapsed(group.id)" class="group-rows">
+            <li v-if="!group.rows.length" class="group-empty">Arrastrá conversaciones acá</li>
+            <li
+              v-for="row in group.rows"
+              :key="row.id"
+              class="session-row"
+              :class="{
+                current: row.mode !== 'meeting' && row.id === currentSessionId,
+                dragging: drag?.active && drag.row.id === row.id,
+              }"
             >
-          </button>
-          <button
-            type="button"
-            :aria-label="`Temas de ${sessionLabel(row)}`"
-            @click="editTopics(row)"
-          >
-            Temas…
-          </button>
-          <button
-            type="button"
-            :aria-label="`Renombrar ${sessionLabel(row)}`"
-            @click="editTitle(row)"
-          >
-            Renombrar
-          </button>
-          <div v-if="assigningID === row.id" class="topic-popover">
-            <label v-for="topic in topics" :key="topic.id">
-              <input v-model="chosenTopics" type="checkbox" :value="topic.id" />{{ topic.name }}
-            </label>
-            <button type="button" @click="saveTopics">Guardar temas</button>
-            <button type="button" @click="emit('manage-topics')">Nuevo tema</button>
-          </div>
-          <form v-if="renamingID === row.id" @submit.prevent="saveTitle">
-            <input
-              v-model="titleDraft"
-              required
-              maxlength="120"
-              :aria-label="`Nuevo título de ${sessionLabel(row)}`"
-            />
-            <button type="submit">Guardar título</button>
-            <button type="button" @click="renamingID = ''">Cancelar</button>
-          </form>
-          <button
-            v-if="row.id !== currentSessionId"
-            class="session-delete"
-            title="Borrar sesión"
-            :aria-label="'Borrar sesión ' + sessionLabel(row)"
-            @click="emit('remove-session', row.id)"
-          >
-            ×
-          </button>
-        </li>
-      </ul>
+              <input
+                v-if="renamingID === row.id"
+                ref="titleInput"
+                v-model="titleDraft"
+                class="session-title-input"
+                maxlength="120"
+                :aria-label="`Nuevo título de ${sessionLabel(row)}`"
+                @keydown.enter.prevent="saveTitle(row)"
+                @keydown.esc.prevent="renamingID = ''"
+                @blur="saveTitle(row)"
+              />
+              <button
+                v-else
+                class="session-open"
+                :disabled="isOpen(row)"
+                :title="row.preview || 'Sesión sin mensajes'"
+                @pointerdown="startRowDrag($event, row, group.id)"
+                @click="openSession(row.id)"
+              >
+                <strong
+                  ><span v-if="row.mode === 'meeting'">◔ </span>{{ sessionLabel(row)
+                  }}<span v-if="row.mode !== 'meeting' && row.id === currentSessionId">
+                    · en curso</span
+                  ></strong
+                >
+                <small
+                  >{{ sessionDate(row) }} · {{ row.messages }}
+                  {{ row.mode === 'meeting' ? 'frag' : 'msg'
+                  }}{{ row.title ? '' : ' · ' + row.mode }}</small
+                >
+              </button>
+              <span class="row-actions">
+                <button
+                  class="row-action"
+                  :class="{ active: assigningID === row.id }"
+                  title="Temas"
+                  :aria-label="`Temas de ${sessionLabel(row)}`"
+                  :aria-expanded="assigningID === row.id"
+                  @click="toggleAssign(row)"
+                >
+                  #
+                </button>
+                <button
+                  class="row-action"
+                  title="Renombrar"
+                  :aria-label="`Renombrar ${sessionLabel(row)}`"
+                  @click="editTitle(row)"
+                >
+                  ✎
+                </button>
+                <button
+                  v-if="row.id !== currentSessionId"
+                  class="row-action session-delete"
+                  title="Borrar sesión"
+                  :aria-label="'Borrar sesión ' + sessionLabel(row)"
+                  @click="emit('remove-session', row.id)"
+                >
+                  ×
+                </button>
+              </span>
+              <div v-if="assigningID === row.id" class="topic-picker">
+                <button
+                  v-for="topic in topics"
+                  :key="topic.id"
+                  type="button"
+                  class="topic-badge"
+                  :class="{ active: topicIDs(row).includes(topic.id) }"
+                  :aria-pressed="topicIDs(row).includes(topic.id)"
+                  @click="toggleTopic(row, topic.id)"
+                >
+                  {{ topic.name }}
+                </button>
+                <button type="button" class="topic-badge add" @click="emit('manage-topics')">
+                  + Nuevo
+                </button>
+              </div>
+            </li>
+          </ul>
+        </section>
+      </div>
+      <small v-if="topics.length && sessions.length && !drag?.active" class="session-hint"
+        >Arrastrá una conversación a un tema · Ctrl para copiar</small
+      >
       <small v-if="sessionMessage" class="session-hint">{{ sessionMessage }}</small>
     </div>
   </aside>
+  <div
+    v-if="drag?.active"
+    class="drag-ghost"
+    :class="{ ready: drag.over !== null && drag.over !== drag.from }"
+    :style="{ left: `${drag.x + 12}px`, top: `${drag.y + 10}px` }"
+    aria-hidden="true"
+  >
+    <strong>{{ sessionLabel(drag.row) }}</strong><small>{{ dragHint }}</small>
+  </div>
   <div
     class="sidebar-resizer"
     role="separator"
@@ -262,3 +489,257 @@ function sessionLabel(row: SessionRow) {
     @keydown.right.prevent="nudgeSidebar(16)"
   ></div>
 </template>
+
+<style scoped>
+.session-history {
+  flex: 1;
+}
+.history-heading {
+  display: flex;
+  align-items: center;
+}
+.topics-manage {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: #86dfc2;
+  font:
+    500 9px 'DM Mono',
+    monospace;
+  letter-spacing: 0.04em;
+}
+.topics-manage:hover {
+  background: rgb(23 38 34 / var(--surface-opacity));
+}
+.topic-badges,
+.topic-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.topic-badges {
+  padding: 0 10px 12px 0;
+}
+.topic-badge {
+  max-width: 100%;
+  padding: 4px 8px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid #2c3038;
+  border-radius: 999px;
+  color: #a4a7b3;
+  background: rgb(25 22 35 / calc(0.3 * var(--surface-opacity)));
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition:
+    border-color 0.08s ease,
+    background 0.08s ease,
+    color 0.08s ease;
+}
+.topic-badge:hover {
+  color: #dfe2e6;
+  border-color: #3d434c;
+}
+.topic-badge.active {
+  color: #86dfc2;
+  border-color: #2f6b5b;
+  background: rgb(23 38 34 / var(--surface-opacity));
+}
+.topic-badge.add {
+  color: #86dfc2;
+  border-style: dashed;
+}
+.badge-count {
+  color: #6c727b;
+  font:
+    500 9px 'DM Mono',
+    monospace;
+}
+.topic-badge.active .badge-count {
+  color: #5fb59b;
+}
+.session-list {
+  flex: 1;
+  max-height: none;
+}
+.session-group {
+  margin-bottom: 6px;
+  border: 1px dashed transparent;
+  border-radius: 8px;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+.dragging-session .session-group {
+  border-color: #2a2f35;
+}
+.topic-badge.drop-over,
+.session-group.drop-over {
+  color: #dfe2e6;
+  border-color: #55d6b0;
+  border-style: solid;
+  background: rgb(23 38 34 / var(--surface-opacity));
+}
+.group-heading {
+  width: 100%;
+  padding: 5px 4px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #8f959e;
+  text-align: left;
+  background: none;
+  font:
+    500 9px 'DM Mono',
+    monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.group-heading:hover {
+  color: #dfe2e6;
+}
+.group-caret {
+  width: 8px;
+  color: #6c727b;
+}
+.group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-rows {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  list-style: none;
+}
+.group-empty {
+  padding: 8px 9px;
+  color: #5d6370;
+  font:
+    9px 'DM Mono',
+    monospace;
+}
+.session-row {
+  position: relative;
+  flex-wrap: wrap;
+}
+.session-row.dragging {
+  opacity: 0.4;
+}
+.session-open {
+  touch-action: none;
+  cursor: grab;
+}
+.session-open:disabled {
+  cursor: default;
+}
+.dragging-session,
+.dragging-session * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.session-title-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #418c79;
+  border-radius: 7px;
+  outline: none;
+  color: #eceef1;
+  background: #0d1014;
+  box-shadow: 0 0 0 3px rgb(72 180 148 / 0.09);
+  font:
+    600 10px Manrope,
+    sans-serif;
+}
+.row-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #15181e;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.session-row:hover .row-actions,
+.session-row:focus-within .row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.dragging-session .row-actions {
+  display: none;
+}
+.row-action {
+  width: 20px;
+  height: 22px;
+  flex: none;
+  border-radius: 5px;
+  color: #8a8c9a;
+  background: transparent;
+  font-size: 11px;
+  line-height: 1;
+}
+.row-action:hover,
+.row-action.active {
+  color: #dfe2e6;
+  background: rgb(32 28 46 / var(--surface-opacity));
+}
+.row-action.session-delete {
+  font-size: 14px;
+}
+.row-action.session-delete:hover {
+  color: #f1d9e0;
+  background: rgb(99 61 77 / var(--surface-opacity));
+}
+.topic-picker {
+  width: 100%;
+  margin: 2px 0 6px;
+  padding: 8px;
+  border: 1px solid #2a2f35;
+  border-radius: 8px;
+  background: #101318;
+}
+.drag-ghost {
+  position: fixed;
+  z-index: 200;
+  max-width: 220px;
+  padding: 7px 10px;
+  border: 1px solid #353b42;
+  border-radius: 8px;
+  background: #13161b;
+  box-shadow: 0 12px 30px #000a;
+  pointer-events: none;
+}
+.drag-ghost.ready {
+  border-color: #55d6b0;
+}
+.drag-ghost strong,
+.drag-ghost small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drag-ghost strong {
+  color: #dfe2e6;
+  font-size: 10px;
+}
+.drag-ghost small {
+  margin-top: 2px;
+  color: #86dfc2;
+  font:
+    9px 'DM Mono',
+    monospace;
+}
+</style>
