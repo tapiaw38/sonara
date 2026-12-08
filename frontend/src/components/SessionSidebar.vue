@@ -493,6 +493,7 @@ function isOpen(row: SessionRow) {
 <style scoped>
 .session-history {
   flex: 1;
+  min-height: 0;
 }
 .history-heading {
   display: flex;
@@ -564,7 +565,9 @@ function isOpen(row: SessionRow) {
 }
 .session-list {
   flex: 1;
+  min-height: 0;
   max-height: none;
+  overflow-y: auto;
 }
 .session-group {
   margin-bottom: 6px;

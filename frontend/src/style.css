@@ -291,8 +291,14 @@ button:focus-visible,
 .api-key-actions button:disabled {
   opacity: 0.45;
 }
+/* The sidebar keeps the window's height and stays put while the page scrolls;
+   only the saved conversations scroll inside it. */
 .sidebar {
-  overflow-y: auto;
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: calc(100vh - 58px);
+  overflow: hidden;
 }
 .audio-source-controls {
   display: flex;
@@ -1204,6 +1210,8 @@ button:focus-visible,
 @media (max-width: 760px) {
   .sidebar {
     position: relative;
+    height: auto;
+    align-self: stretch;
     overflow: visible;
   }
   .mobile-sessions-toggle {
