@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"sonara/internal/audio"
 )
@@ -180,7 +182,7 @@ func TestCleanEchoSpans(t *testing.T) {
 }
 
 // fakeGeminiEcho mirrors fakeGemini (diarize_test.go) but answers the
-// /v1/interactions call with echo spans instead of speaker spans; it
+// /v1beta/interactions call with echo spans instead of speaker spans; it
 // reuses the exact same fake upload endpoints.
 func fakeGeminiEcho(t *testing.T, spans []EchoSpan, status int) *Service {
 	t.Helper()
@@ -259,7 +261,7 @@ func fakeGeminiRaw(t *testing.T, interactionStatus int, rawOutput string, proces
 		fileChecked.Store(true)
 		json.NewEncoder(w).Encode(geminiFile{URI: uri, Name: "files/abc", MimeType: "audio/wav", State: "ACTIVE"})
 	})
-	mux.HandleFunc("POST /v1/interactions", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1beta/interactions", func(w http.ResponseWriter, r *http.Request) {
 		if processing && !fileChecked.Load() {
 			t.Error("interaction started before file became active")
 		}
@@ -325,4 +327,43 @@ func fakeGeminiRaw(t *testing.T, interactionStatus int, rawOutput string, proces
 	d := NewService(NewGemini(srv.Client(), srv.URL))
 	d.SetAPIKey("test-key")
 	return d
+}
+
+func TestGeminiStatusErrorKeepsMessage(t *testing.T) {
+	err := geminiStatusError(http.StatusBadRequest, []byte(`{"error":{"message":"use v1beta"}}`))
+	if err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "use v1beta") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := geminiStatusError(http.StatusBadGateway, []byte("<html>")); err == nil || err.Error() != "Gemini respondió con estado 502" {
+		t.Fatalf("non-JSON body: %v", err)
+	}
+}
+
+func TestGeminiRetriesOverload(t *testing.T) {
+	saved := geminiRetryDelays
+	geminiRetryDelays = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { geminiRetryDelays = saved })
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta/interactions" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if calls.Add(1) < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"error":{"message":"high demand"}}`))
+			return
+		}
+		w.Write([]byte(`{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"ok"}]}]}`))
+	}))
+	t.Cleanup(server.Close)
+	g := NewGemini(server.Client(), server.URL)
+	text, err := g.interact(context.Background(), "k", geminiRequest{Model: "m"}, 0)
+	if err != nil || text != "ok" || calls.Load() != 3 {
+		t.Fatalf("text = %q, err = %v, calls = %d", text, err, calls.Load())
+	}
+	// Past the retries the overload is reported with Gemini's reason.
+	calls.Store(-10)
+	if _, err := g.interact(context.Background(), "k", geminiRequest{Model: "m"}, 0); err == nil || !strings.Contains(err.Error(), "high demand") {
+		t.Fatalf("err = %v", err)
+	}
 }

@@ -79,7 +79,7 @@ func fakeGeminiRaw(t *testing.T, interactionStatus int, rawOutput string) *diari
 	mux.HandleFunc("POST /upload/bytes", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"file": map[string]string{"uri": "https://generativelanguage.googleapis.com/v1beta/files/abc", "name": "files/abc", "mimeType": "audio/wav", "state": "ACTIVE"}})
 	})
-	mux.HandleFunc("POST /v1/interactions", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1beta/interactions", func(w http.ResponseWriter, r *http.Request) {
 		if interactionStatus != http.StatusOK {
 			w.WriteHeader(interactionStatus)
 			return

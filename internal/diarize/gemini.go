@@ -303,26 +303,30 @@ func (g *Gemini) interact(ctx context.Context, apiKey string, request geminiRequ
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL+"/v1/interactions", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("x-goog-api-key", apiKey)
-	req.Header.Set("Content-Type", "application/json")
 	meter := usage.Start(ctx, "gemini", request.Model, usage.Diarization)
 	meter.AudioSeconds = seconds
 	defer func() { meter.Finish(callErr == nil) }()
-	resp, err := g.client.Do(req)
-	if err != nil {
-		return "", err
+	var status int
+	var respBody []byte
+	for attempt := 0; ; attempt++ {
+		status, respBody, err = g.postInteraction(ctx, apiKey, body)
+		if err != nil {
+			return "", err
+		}
+		// Overload is common and passes in seconds; without a retry the final
+		// pass of a meeting would leave every speaker unnamed.
+		if (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable) && attempt < len(geminiRetryDelays) {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(geminiRetryDelays[attempt]):
+			}
+			continue
+		}
+		break
 	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("Gemini respondió con estado %d", resp.StatusCode)
+	if status < 200 || status >= 300 {
+		return "", geminiStatusError(status, respBody)
 	}
 	meter.Observe(respBody)
 	var decoded geminiInteraction
@@ -405,4 +409,45 @@ func (g *Gemini) DetectEcho(ctx context.Context, sampleWav, meetingWav []byte) (
 		return nil, fmt.Errorf("Gemini no devolvió la lista de intervalos esperada")
 	}
 	return cleanEchoSpans(spans, wavDurationMS(meetingWav)), nil
+}
+
+// geminiRetryDelays spaces the retries of an overloaded interaction. A var so
+// tests do not wait.
+var geminiRetryDelays = []time.Duration{5 * time.Second, 15 * time.Second}
+
+// postInteraction sends one POST /interactions and reads the whole reply.
+func (g *Gemini) postInteraction(ctx context.Context, apiKey string, body []byte) (int, []byte, error) {
+	// v1beta, not v1: since late November v1 rejects "text" and "audio" input
+	// items with a 400, which silently disabled diarization.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL+"/v1beta/interactions", bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("x-goog-api-key", apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	return resp.StatusCode, respBody, err
+}
+
+// geminiStatusError keeps Gemini's own explanation: a bare status code hid
+// for two weeks that the API had moved the endpoint to v1beta.
+func geminiStatusError(status int, body []byte) error {
+	var decoded struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &decoded) == nil && decoded.Error.Message != "" {
+		message := decoded.Error.Message
+		if runes := []rune(message); len(runes) > 300 {
+			message = string(runes[:300]) + "…"
+		}
+		return fmt.Errorf("Gemini respondió con estado %d: %s", status, message)
+	}
+	return fmt.Errorf("Gemini respondió con estado %d", status)
 }
