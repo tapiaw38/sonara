@@ -7,7 +7,10 @@ import TranslationsToggle from '../components/TranslationsToggle.vue'
 import { usePanelResize } from '../composables/usePanelResize'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
-const emit = defineEmits<{ (event: 'open-session-setup'): void }>()
+const emit = defineEmits<{
+  (event: 'open-session-setup'): void
+  (event: 'state', state: { label: string; active: boolean; turns: number }): void
+}>()
 
 type Phase =
   'idle' | 'listening' | 'speaking' | 'capturing' | 'transcribing' | 'thinking' | 'synthesizing'
@@ -166,6 +169,32 @@ const offSuggestion = EventsOn('practice:suggestion', (text: BilingualText) => {
 const offInterrupted = EventsOn('practice:interrupted', (turnId: number) => {
   closedTurns.add(turnId)
 })
+
+// The sidebar card mirrors what the orb says.
+watch(
+  [phase, started, active, () => transcripts.value.length],
+  () =>
+    emit('state', {
+      label: started.value ? phaseLabel[phase.value] : 'Lista para arrancar',
+      active: active.value,
+      turns: transcripts.value.length,
+    }),
+  { immediate: true },
+)
+
+// "Nueva práctica": end the running one, if any, and clear what is on screen.
+// Practice is never saved, so there is nothing else to reset.
+function reset() {
+  if (active.value || busy.value) stop()
+  transcripts.value = []
+  suggestions.value = []
+  closedTurns.clear()
+  answerLive.value = ''
+  message.value = ''
+  voiceNote.value = ''
+  started.value = false
+}
+defineExpose({ reset })
 
 onBeforeUnmount(() => {
   offVoiceHold()

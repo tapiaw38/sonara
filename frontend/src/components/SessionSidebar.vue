@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { SessionRow } from '../types'
 import type { storage } from '../../wailsjs/go/models'
 
@@ -7,6 +7,8 @@ const props = defineProps<{
   assistantModeLabel: string
   startedAt: string
   listening: boolean
+  meetingLive: { state: string; sessionId: string; elapsedMs: number; at: number }
+  practiceState: { label: string; active: boolean; turns: number }
   sessions: SessionRow[]
   topics: storage.Topic[]
   selectedTopic: string
@@ -19,6 +21,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'new-session'): void
   (event: 'show-current'): void
+  (event: 'show-recording'): void
+  (event: 'start-meeting'): void
+  (event: 'new-practice'): void
   (event: 'open-session', id: string): void
   (event: 'remove-session', id: string): void
   (event: 'refresh-sessions'): void
@@ -305,6 +310,53 @@ function showCurrent() {
   emit('show-current')
 }
 
+// Transcribir: the card is the recording in progress, if any.
+const meetingBusy = computed(() => props.meetingLive.state !== 'idle')
+const meetingRecording = computed(() => props.meetingLive.state === 'recording')
+const now = ref(Date.now())
+let clockTimer = 0
+watch(
+  meetingRecording,
+  (recording) => {
+    window.clearInterval(clockTimer)
+    if (recording) clockTimer = window.setInterval(() => (now.value = Date.now()), 1000)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => window.clearInterval(clockTimer))
+function clock(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const part = (value: number) => String(value).padStart(2, '0')
+  return `${part(Math.floor(total / 3600))}:${part(Math.floor(total / 60) % 60)}:${part(total % 60)}`
+}
+const meetingTitle = computed(() =>
+  meetingRecording.value
+    ? 'Reunión en curso'
+    : meetingBusy.value
+      ? 'Procesando reunión'
+      : 'Transcripción',
+)
+const meetingSummary = computed(() => {
+  if (meetingRecording.value)
+    return `Grabando · ${clock(props.meetingLive.elapsedMs + now.value - props.meetingLive.at)}`
+  if (meetingBusy.value) return 'Terminando de transcribir lo grabado'
+  return 'Sin grabar'
+})
+// The card is "here" unless another meeting is open while one records.
+const watchingRecording = computed(
+  () => !meetingBusy.value || props.meetingSessionId === props.meetingLive.sessionId,
+)
+function showRecording() {
+  showMobileSessions.value = false
+  if (!watchingRecording.value) emit('show-recording')
+}
+
+const practiceSummary = computed(() => {
+  const turns = props.practiceState.turns
+  if (props.practiceState.active || !turns) return props.practiceState.label
+  return `${turns} ${turns === 1 ? 'pregunta' : 'preguntas'} · ${props.practiceState.label}`
+})
+
 function isOpen(row: SessionRow) {
   return row.mode === 'meeting'
     ? props.view === 'meeting' && row.id === props.meetingSessionId
@@ -315,23 +367,68 @@ function isOpen(row: SessionRow) {
 <template>
   <aside ref="sidebar" class="sidebar" :class="{ 'dragging-session': drag?.active }">
     <div class="section-label">SESIÓN</div>
-    <button
-      type="button"
-      class="session-card current-card"
-      :class="{ active: view === 'copilot' }"
-      :aria-current="view === 'copilot' ? 'page' : undefined"
-      :title="view === 'copilot' ? 'Sesión en uso del copiloto' : 'Volver al copiloto'"
-      @click="showCurrent"
-    >
-      <span class="session-icon" :class="{ live: listening }">◉</span
-      ><span class="current-card-text"
-        ><strong>{{ assistantModeLabel }} actual</strong><small>{{ currentSummary }}</small></span
+    <template v-if="view === 'meeting'">
+      <button
+        type="button"
+        class="session-card current-card"
+        :class="{ active: watchingRecording }"
+        :title="watchingRecording ? 'Transcripción' : 'Ver la reunión que se está grabando'"
+        @click="showRecording"
       >
-    </button>
-    <button class="session-card" @click="newSession">
-      <span class="session-icon muted">＋</span
-      ><span><strong>Nueva sesión</strong><small>Limpiar contexto y empezar de nuevo</small></span>
-    </button>
+        <span class="session-icon" :class="{ live: meetingRecording, idle: !meetingBusy }">◉</span
+        ><span class="current-card-text"
+          ><strong>{{ meetingTitle }}</strong
+          ><small>{{ meetingSummary }}</small></span
+        >
+      </button>
+      <button class="session-card" :disabled="meetingBusy" @click="emit('start-meeting')">
+        <span class="session-icon muted">+</span
+        ><span
+          ><strong>Nueva transcripción</strong
+          ><small>{{
+            meetingBusy ? 'Detené la actual para empezar otra' : 'Grabar tu micrófono y la reunión'
+          }}</small></span
+        >
+      </button>
+    </template>
+    <template v-else-if="view === 'practice'">
+      <div class="session-card current-card active" role="status">
+        <span class="session-icon" :class="{ live: practiceState.active }">◉</span
+        ><span class="current-card-text"
+          ><strong>Práctica</strong><small>{{ practiceSummary }}</small></span
+        >
+      </div>
+      <button class="session-card" @click="emit('new-practice')">
+        <span class="session-icon muted">+</span
+        ><span
+          ><strong>Nueva práctica</strong
+          ><small>{{
+            practiceState.active ? 'Terminar esta y empezar de cero' : 'Limpiar la conversación'
+          }}</small></span
+        >
+      </button>
+    </template>
+    <template v-else>
+      <button
+        type="button"
+        class="session-card current-card"
+        :class="{ active: view === 'copilot' }"
+        :aria-current="view === 'copilot' ? 'page' : undefined"
+        title="Sesión en uso del copiloto"
+        @click="showCurrent"
+      >
+        <span class="session-icon" :class="{ live: listening }">◉</span
+        ><span class="current-card-text"
+          ><strong>{{ assistantModeLabel }} actual</strong><small>{{ currentSummary }}</small></span
+        >
+      </button>
+      <button class="session-card" @click="newSession">
+        <span class="session-icon muted">+</span
+        ><span
+          ><strong>Nueva sesión</strong><small>Limpiar contexto y empezar de nuevo</small></span
+        >
+      </button>
+    </template>
 
     <button
       class="mobile-sessions-toggle"
@@ -566,6 +663,13 @@ function isOpen(row: SessionRow) {
 }
 .session-card.current-card.active {
   cursor: default;
+}
+.session-icon.idle {
+  color: #70727f;
+}
+.session-card:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 .session-icon.live {
   color: #55d6b0;

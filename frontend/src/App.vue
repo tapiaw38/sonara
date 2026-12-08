@@ -34,6 +34,11 @@ import SessionSetupDialog from './components/SessionSetupDialog.vue'
 import type { AudioSourceOption, SessionRow } from './types'
 
 const copilotRef = ref<InstanceType<typeof CopilotView> | null>(null)
+const meetingRef = ref<InstanceType<typeof MeetingView> | null>(null)
+const practiceRef = ref<InstanceType<typeof PracticeView> | null>(null)
+// What the Transcribir and Práctica views report, for the sidebar's card.
+const meetingLive = ref({ state: 'idle', sessionId: '', elapsedMs: 0, at: Date.now() })
+const practiceState = ref({ label: 'Lista para arrancar', active: false, turns: 0 })
 
 // 'meeting' is the transcription view; the four copilot modes share 'copilot'.
 // It is UI-only: the copilot keeps its own mode and session underneath.
@@ -418,6 +423,8 @@ async function toggleAlwaysOnTop() {
         :assistant-mode-label="assistantModeLabel"
         :started-at="startedAt"
         :listening="listening"
+        :meeting-live="meetingLive"
+        :practice-state="practiceState"
         :sessions="sessions"
         :topics="topics"
         :selected-topic="selectedTopic"
@@ -429,6 +436,9 @@ async function toggleAlwaysOnTop() {
         v-model:resizing="sidebarResizing"
         @new-session="newSession"
         @show-current="view = 'copilot'"
+        @show-recording="meetingSessionID = meetingLive.sessionId"
+        @start-meeting="meetingRef?.start()"
+        @new-practice="practiceRef?.reset()"
         @open-session="openSession"
         @remove-session="removeSession"
         @refresh-sessions="refreshSessions"
@@ -441,14 +451,21 @@ async function toggleAlwaysOnTop() {
       <div class="content">
         <MeetingView
           v-if="view === 'meeting'"
+          ref="meetingRef"
           :session-id="meetingSessionID"
           :audio-language="audioLanguage"
           @set-audio-language="setAudioLanguage"
           @opened="meetingSessionID = $event"
           @live-state="meetingState = $event"
+          @live-status="meetingLive = { ...$event, at: Date.now() }"
           @sessions-changed="refreshSessions"
         />
-        <PracticeView v-if="view === 'practice'" @open-session-setup="showSessionSetup = true" />
+        <PracticeView
+          v-if="view === 'practice'"
+          ref="practiceRef"
+          @open-session-setup="showSessionSetup = true"
+          @state="practiceState = $event"
+        />
         <div v-show="view === 'copilot'" style="display: contents">
           <CopilotView
             ref="copilotRef"

@@ -64,6 +64,7 @@ const emit = defineEmits<{
   (event: 'opened', id: string): void
   (event: 'set-audio-language', language: string): void
   (event: 'live-state', state: string): void
+  (event: 'live-status', status: { state: string; sessionId: string; elapsedMs: number }): void
 }>()
 
 const status = ref<Status>({
@@ -338,6 +339,7 @@ function applyStatus(next: Status) {
   status.value = next
   statusAt.value = Date.now()
   emit('live-state', next.state)
+  emit('live-status', { state: next.state, sessionId: next.sessionId, elapsedMs: next.elapsedMs })
   if (wasBusy && next.state === 'idle') {
     emit('sessions-changed')
     void refreshSpeakers()
@@ -383,6 +385,9 @@ async function start() {
 async function stop() {
   applyStatus((await StopMeetingTranscript()) as Status)
 }
+
+// The sidebar's "Nueva transcripción" starts the same way as the button here.
+defineExpose({ start })
 
 async function exportTxt() {
   if (!view.value) return
