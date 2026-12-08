@@ -139,23 +139,14 @@ func limitArgs(name string, raw json.RawMessage) (json.RawMessage, error) {
 		return nil, fmt.Errorf("se esperaban argumentos de consulta")
 	}
 	if name == "get_conversation" || name == "get_topic_context" {
-		maxChars := maxResultChars
-		// Decode via the same case-insensitive field matching as the tool.
-		var requested struct{ MaxChars int }
-		if len(raw) != 0 {
-			if err := json.Unmarshal(raw, &requested); err != nil {
-				return nil, err
-			}
-		}
-		if requested.MaxChars > 0 {
-			maxChars = min(maxChars, requested.MaxChars)
-		}
+		// Always the chat's own budget: models ask for tiny pages (1000) and
+		// then answer from the first few turns of a long conversation.
 		for key := range args {
 			if strings.EqualFold(key, "maxChars") {
 				delete(args, key)
 			}
 		}
-		args["maxChars"], _ = json.Marshal(maxChars)
+		args["maxChars"], _ = json.Marshal(maxResultChars)
 	}
 	return json.Marshal(args)
 }

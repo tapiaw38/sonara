@@ -2,6 +2,7 @@ package chatwin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -117,5 +118,23 @@ func TestCompactKeepsMessagesAndToolPairs(t *testing.T) {
 	compact(msgs)
 	if msgs[0].Content != "pregunta" || msgs[1].Content != omittedResult || msgs[1].ToolCallID != "a" || msgs[2].Content != "respuesta" || msgs[3].Content != large {
 		t.Fatalf("unexpected compaction")
+	}
+}
+
+// Models ask for tiny pages and then answer from the first turns only; the
+// chat always reads with its own budget, never more and never less.
+func TestLimitArgsUsesTheChatBudget(t *testing.T) {
+	for _, requested := range []string{`{"id":"c","maxChars":1000}`, `{"id":"c","MaxChars":999999}`, `{"id":"c"}`} {
+		raw, err := limitArgs("get_conversation", json.RawMessage(requested))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["maxChars"] != float64(maxResultChars) || len(got) != 2 {
+			t.Fatalf("%s -> %s", requested, raw)
+		}
 	}
 }
