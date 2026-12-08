@@ -775,9 +775,11 @@ watch(
             <p>{{ segment.text }}</p>
           </div>
           <p v-else-if="segment.status === 'echo'" class="segment echo">
-            <time>{{ clock(segment.startMs) }}</time><span
-              >Eco de tu propia voz, omitido como duplicado.</span
-            >
+            <time>{{ clock(segment.startMs) }}</time><span>{{
+              segment.track === 'microphone'
+                ? 'Voz de los parlantes captada por tu micrófono, omitida como duplicado.'
+                : 'Eco de tu propia voz, omitido como duplicado.'
+            }}</span>
           </p>
           <p v-else class="segment gap" :class="segment.status">
             <time>{{ clock(segment.startMs) }}–{{ clock(segment.endMs) }}</time>

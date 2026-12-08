@@ -16,9 +16,10 @@ const (
 	SegmentOK     = "ok"
 	SegmentFailed = "failed"
 	SegmentGap    = "gap"
-	// SegmentEcho (phase 3): a meeting_output segment that turned out to be
-	// the user's own voice played back through someone else's speakers. Text
-	// is kept, never deleted; it just stops being shown as a participant.
+	// SegmentEcho: a duplicate kept out of the conversation. On meeting_output
+	// (phase 3) it is the user's own voice played back through someone else's
+	// speakers; on the microphone it is the call heard through the user's own
+	// speakers. Text is kept, never deleted; it just stops being shown.
 	SegmentEcho = "echo"
 )
 

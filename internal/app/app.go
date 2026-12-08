@@ -18,11 +18,14 @@ import (
 
 // App struct
 type App struct {
-	ctx               context.Context
-	backend           *sonaraBackend.Client
-	mu                sync.RWMutex
-	meetSpeaking      meetbridge.Tracker     // who Google Meet shows speaking
-	echoCanceller     pipewire.EchoCanceller // while practicing, so you can talk over the interviewer
+	ctx           context.Context
+	backend       *sonaraBackend.Client
+	mu            sync.RWMutex
+	meetSpeaking  meetbridge.Tracker     // who Google Meet shows speaking
+	echoCanceller pipewire.EchoCanceller // while practicing, so you can talk over the interviewer
+	// meetingEcho keeps the speakers out of a meeting's microphone track. Its
+	// own node, so the copilot stopping its canceller never cuts a recording.
+	meetingEcho       pipewire.EchoCanceller
 	segmentOnce       sync.Once
 	segments          chan meetSegment
 	voiceContext      context.Context
@@ -111,7 +114,8 @@ func NewApp() *App {
 		sessionID:    newSessionID(),
 		segments:     make(chan meetSegment, meetQueuedSegments),
 		voiceContext: ctx, voiceCancel: cancel,
-		diarizer: diarize.NewService(diarize.NewGemini(nil, diarize.GeminiBaseURL)),
+		diarizer:    diarize.NewService(diarize.NewGemini(nil, diarize.GeminiBaseURL)),
+		meetingEcho: pipewire.EchoCanceller{Name: "sonara-aec-meeting"},
 	}
 }
 
@@ -238,6 +242,7 @@ func (a *App) shutdown(context.Context) {
 	a.stopMeetingAndWait(15 * time.Second)
 	a.StopPractice()
 	a.echoCanceller.Stop()
+	a.meetingEcho.Stop()
 	if a.backend != nil {
 		a.backend.Close()
 	}

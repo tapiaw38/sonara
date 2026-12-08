@@ -67,6 +67,9 @@ type meetingRun struct {
 	failed      int
 	failedBlock map[int64]meeting.Block
 	failedOrder []int64
+	// recent holds the last minute of stored segments of both tracks, to
+	// catch the speakers bleeding into the microphone (meeting_bleed.go).
+	recent []storage.TranscriptSegment
 
 	// Phase 2 (diarization): the meeting_output track's raw audio, held only
 	// while diarization is enabled and only until the final pass consumes it.
@@ -323,6 +326,7 @@ func (a *App) recordTrailingGaps(run *meetingRun) {
 
 func (a *App) finishMeeting(run *meetingRun) {
 	run.recorders.Wait()
+	a.meetingEcho.Stop()
 	run.periodic.Wait()
 	a.recordTrailingGaps(run)
 	close(run.jobs)
@@ -410,6 +414,11 @@ func (a *App) recordTrack(ctx context.Context, run *meetingRun, track string) {
 // captureTrack runs one pw-record until it ends, then flushes what it had so no
 // audio is lost when the device vanishes or the user stops.
 func (a *App) captureTrack(ctx context.Context, run *meetingRun, track, target string) {
+	if track == storage.TrackMicrophone {
+		// Whoever talks through the speakers would otherwise be transcribed
+		// a second time as the user. Falls back to the raw microphone.
+		target = a.meetingEcho.Source(ctx, target)
+	}
 	capCtx, stop := context.WithCancel(ctx)
 	command := exec.CommandContext(capCtx, "pw-record", "--target", target, "--latency", "40ms", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "-")
 	stdout, err := command.StdoutPipe()
@@ -603,6 +612,7 @@ func (a *App) storeSegment(run *meetingRun, segment storage.TranscriptSegment) i
 	if database == nil {
 		return 0
 	}
+	run.markIfBleed(&segment)
 	id, err := database.InsertSegment(run.sessionID, segment)
 	if err != nil {
 		logf("meeting %s: could not store a segment: %v", run.sessionID, err)
@@ -613,6 +623,20 @@ func (a *App) storeSegment(run *meetingRun, segment storage.TranscriptSegment) i
 	}
 	segment.ID = id
 	a.emit("meeting:segment", MeetingSegmentEvent{SessionID: run.sessionID, Segment: segment})
+	bleed := run.rememberSegment(segment)
+	if segment.Status == storage.SegmentEcho {
+		bleed = append(bleed, segment)
+	}
+	for _, echo := range bleed {
+		if echo.ID != segment.ID {
+			if err := database.SetSegmentStatus(echo.ID, storage.SegmentEcho); err != nil {
+				logf("meeting %s: could not mark segment %d as speaker bleed: %v", run.sessionID, echo.ID, err)
+				continue
+			}
+			a.emit("meeting:segment", MeetingSegmentEvent{SessionID: run.sessionID, Segment: echo})
+		}
+		logf("meeting %s: microphone block %d-%dms is the speakers, marked as an echo", run.sessionID, echo.StartMS, echo.EndMS)
+	}
 	return id
 }
 

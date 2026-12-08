@@ -48,7 +48,12 @@ func FormatTranscript(startedAt time.Time, language string, segments []storage.T
 			// it is the user's own voice (already in the "Yo" lines) echoed
 			// back through someone else's speakers — kept here as a note
 			// rather than silently vanishing, same as every other status.
-			fmt.Fprintf(&out, "[%s] (eco de tu propia voz, omitido como duplicado)\n", clock(segment.StartMS))
+			if segment.Track == storage.TrackMicrophone {
+				// The other direction: the speakers heard by the microphone.
+				fmt.Fprintf(&out, "[%s] (voz de los parlantes captada por tu micrófono, omitida como duplicado)\n", clock(segment.StartMS))
+			} else {
+				fmt.Fprintf(&out, "[%s] (eco de tu propia voz, omitido como duplicado)\n", clock(segment.StartMS))
+			}
 		default:
 			fmt.Fprintf(&out, "[%s–%s] (sin transcribir: audio no capturado, %s)\n",
 				clock(segment.StartMS), clock(segment.EndMS), trackLabel(segment.Track, segment.SpeakerKey, speakers))
