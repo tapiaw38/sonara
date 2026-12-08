@@ -37,20 +37,38 @@ const showMobileSessions = ref(false)
 // shows up in both groups; the "Sin tema" group holds the rest.
 type Group = { id: string; name: string; rows: SessionRow[] }
 const NO_TOPIC = ''
+
+// Every launch opens a fresh session, so restarts leave empty ones behind.
+// They stay hidden unless asked for; the one in use and one in a topic show.
+const showEmpty = ref(false)
+function isEmpty(row: SessionRow) {
+  return (
+    row.messages === 0 &&
+    !row.topics?.length &&
+    row.id !== props.currentSessionId &&
+    !(row.mode === 'meeting' && row.id === props.meetingSessionId)
+  )
+}
+const hiddenEmpty = computed(() => props.sessions.filter(isEmpty).length)
+const visibleSessions = computed(() =>
+  showEmpty.value ? props.sessions : props.sessions.filter((row) => !isEmpty(row)),
+)
+
 const groups = computed<Group[]>(() => {
+  const sessions = visibleSessions.value
   if (props.selectedTopic) {
     const topic = props.topics.find((item) => item.id === props.selectedTopic)
-    return [{ id: props.selectedTopic, name: topic?.name ?? '', rows: props.sessions }]
+    return [{ id: props.selectedTopic, name: topic?.name ?? '', rows: sessions }]
   }
   const result: Group[] = props.topics.map((topic) => ({
     id: topic.id,
     name: topic.name,
-    rows: props.sessions.filter((row) => row.topics?.some((item) => item.id === topic.id)),
+    rows: sessions.filter((row) => row.topics?.some((item) => item.id === topic.id)),
   }))
   result.push({
     id: NO_TOPIC,
     name: 'Sin tema',
-    rows: props.sessions.filter((row) => !row.topics?.length),
+    rows: sessions.filter((row) => !row.topics?.length),
   })
   return result.filter((group) => group.rows.length || group.id !== NO_TOPIC)
 })
@@ -257,10 +275,17 @@ function sessionDate(row: SessionRow) {
   })
 }
 
-// The title arrives a moment after the first exchange, so until then the date is
-// the only thing that identifies a row.
+// The title arrives a moment after the first exchange. Until then the row says
+// so instead of repeating the date, which the line below already shows.
+const modeNames: Record<string, string> = {
+  interview: 'Entrevista',
+  daily: 'Daily',
+  coding: 'Coding',
+  coaching: 'Coaching',
+  meeting: 'Reunión',
+}
 function sessionLabel(row: SessionRow) {
-  return row.title || sessionDate(row)
+  return row.title || `${modeNames[row.mode] ?? 'Sesión'} sin título`
 }
 
 function isOpen(row: SessionRow) {
@@ -344,7 +369,7 @@ function isOpen(row: SessionRow) {
         </button>
       </div>
 
-      <div v-if="sessions.length" class="session-list">
+      <div v-if="visibleSessions.length" class="session-list">
         <section
           v-for="group in groups"
           :key="group.id || 'none'"
@@ -359,9 +384,11 @@ function isOpen(row: SessionRow) {
             :aria-expanded="!isCollapsed(group.id)"
             @click="toggleGroup(group.id)"
           >
-            <span class="group-caret" aria-hidden="true">{{
-              isCollapsed(group.id) ? '▸' : '▾'
-            }}</span>
+            <span
+              class="group-caret"
+              :class="{ closed: isCollapsed(group.id) }"
+              aria-hidden="true"
+            ></span>
             <span class="group-name">{{ group.name }}</span>
             <span class="badge-count">{{ group.rows.length }}</span>
           </button>
@@ -403,8 +430,7 @@ function isOpen(row: SessionRow) {
                 >
                 <small
                   >{{ sessionDate(row) }} · {{ row.messages }}
-                  {{ row.mode === 'meeting' ? 'frag' : 'msg'
-                  }}{{ row.title ? '' : ' · ' + row.mode }}</small
+                  {{ row.mode === 'meeting' ? 'frag' : 'msg' }}</small
                 >
               </button>
               <span class="row-actions">
@@ -456,6 +482,18 @@ function isOpen(row: SessionRow) {
           </ul>
         </section>
       </div>
+      <button
+        v-if="hiddenEmpty || showEmpty"
+        type="button"
+        class="empty-toggle"
+        @click="showEmpty = !showEmpty"
+      >
+        {{
+          showEmpty
+            ? 'Ocultar sesiones vacías'
+            : `${hiddenEmpty} ${hiddenEmpty === 1 ? 'sesión vacía oculta' : 'sesiones vacías ocultas'} · mostrar`
+        }}
+      </button>
       <small v-if="topics.length && sessions.length && !drag?.active" class="session-hint"
         >Arrastrá una conversación a un tema · Ctrl para copiar</small
       >
@@ -494,6 +532,7 @@ function isOpen(row: SessionRow) {
 .session-history {
   flex: 1;
   min-height: 0;
+  padding-bottom: 4px;
 }
 .history-heading {
   display: flex;
@@ -606,8 +645,31 @@ function isOpen(row: SessionRow) {
   color: #dfe2e6;
 }
 .group-caret {
-  width: 8px;
+  width: 5px;
+  height: 5px;
+  margin: 0 3px 2px 1px;
+  flex: none;
+  border-right: 1.5px solid #6c727b;
+  border-bottom: 1.5px solid #6c727b;
+  transform: rotate(45deg);
+  transition: transform 0.12s ease;
+}
+.group-caret.closed {
+  margin: 0 3px 0 0;
+  transform: rotate(-45deg);
+}
+.empty-toggle {
+  margin-top: 6px;
+  padding: 0;
+  align-self: flex-start;
   color: #6c727b;
+  background: none;
+  font:
+    9px 'DM Mono',
+    monospace;
+}
+.empty-toggle:hover {
+  color: #86dfc2;
 }
 .group-name {
   min-width: 0;
