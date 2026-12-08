@@ -6,6 +6,7 @@ import type { storage } from '../../wailsjs/go/models'
 const props = defineProps<{
   assistantModeLabel: string
   startedAt: string
+  listening: boolean
   sessions: SessionRow[]
   topics: storage.Topic[]
   selectedTopic: string
@@ -17,6 +18,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'new-session'): void
+  (event: 'show-current'): void
   (event: 'open-session', id: string): void
   (event: 'remove-session', id: string): void
   (event: 'refresh-sessions'): void
@@ -288,6 +290,21 @@ function sessionLabel(row: SessionRow) {
   return row.title || `${modeNames[row.mode] ?? 'Sesión'} sin título`
 }
 
+// The card stands for the copilot session in use: it takes you back to it and
+// says what it holds, instead of only the hour listening started.
+const currentRow = computed(() => props.sessions.find((row) => row.id === props.currentSessionId))
+const currentSummary = computed(() => {
+  if (props.listening && props.startedAt !== '—') return `Escuchando desde ${props.startedAt}`
+  const row = currentRow.value
+  if (!row || !row.messages) return 'Sin mensajes todavía'
+  const title = row.title || 'Sin título'
+  return `${title} · ${row.messages} ${row.messages === 1 ? 'mensaje' : 'mensajes'}`
+})
+function showCurrent() {
+  showMobileSessions.value = false
+  emit('show-current')
+}
+
 function isOpen(row: SessionRow) {
   return row.mode === 'meeting'
     ? props.view === 'meeting' && row.id === props.meetingSessionId
@@ -298,12 +315,19 @@ function isOpen(row: SessionRow) {
 <template>
   <aside ref="sidebar" class="sidebar" :class="{ 'dragging-session': drag?.active }">
     <div class="section-label">SESIÓN</div>
-    <div class="session-card active" aria-label="Sesión actual">
-      <span class="session-icon">◉</span
-      ><span
-        ><strong>{{ assistantModeLabel }} actual</strong><small>Hoy · {{ startedAt }}</small></span
+    <button
+      type="button"
+      class="session-card current-card"
+      :class="{ active: view === 'copilot' }"
+      :aria-current="view === 'copilot' ? 'page' : undefined"
+      :title="view === 'copilot' ? 'Sesión en uso del copiloto' : 'Volver al copiloto'"
+      @click="showCurrent"
+    >
+      <span class="session-icon" :class="{ live: listening }">◉</span
+      ><span class="current-card-text"
+        ><strong>{{ assistantModeLabel }} actual</strong><small>{{ currentSummary }}</small></span
       >
-    </div>
+    </button>
     <button class="session-card" @click="newSession">
       <span class="session-icon muted">＋</span
       ><span><strong>Nueva sesión</strong><small>Limpiar contexto y empezar de nuevo</small></span>
@@ -529,6 +553,29 @@ function isOpen(row: SessionRow) {
 </template>
 
 <style scoped>
+.current-card-text {
+  min-width: 0;
+}
+.current-card-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-card.current-card:not(.active):hover {
+  background: rgb(32 28 46 / calc(0.6 * var(--surface-opacity)));
+}
+.session-card.current-card.active {
+  cursor: default;
+}
+.session-icon.live {
+  color: #55d6b0;
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
 .session-history {
   flex: 1;
   min-height: 0;

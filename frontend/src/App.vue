@@ -327,6 +327,9 @@ async function removeSession(id: string) {
 }
 
 async function newSession() {
+  // A new copilot session from Transcribir or Práctica must show up, or the
+  // button looks like it did nothing.
+  view.value = 'copilot'
   copilotRef.value?.beginSessionSwitch()
   await NewSession()
   await copilotRef.value?.resetAfterNewSession()
@@ -414,6 +417,7 @@ async function toggleAlwaysOnTop() {
       <SessionSidebar
         :assistant-mode-label="assistantModeLabel"
         :started-at="startedAt"
+        :listening="listening"
         :sessions="sessions"
         :topics="topics"
         :selected-topic="selectedTopic"
@@ -424,6 +428,7 @@ async function toggleAlwaysOnTop() {
         v-model:sidebar-width="sidebarWidth"
         v-model:resizing="sidebarResizing"
         @new-session="newSession"
+        @show-current="view = 'copilot'"
         @open-session="openSession"
         @remove-session="removeSession"
         @refresh-sessions="refreshSessions"
