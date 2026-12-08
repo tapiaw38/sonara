@@ -120,6 +120,34 @@ Transcription runs in the cloud by default; the local engines are optional.
   For libraries in another location, set `SONARA_KOKORO_CUDA_LIBS` to their
   colon-separated library directories in the environment that launches Sonara.
 
+## Consultar conversaciones guardadas
+
+Abrí **Consultar** en la barra superior para preguntar sobre todas tus
+conversaciones. En el menú **⋯** del badge de un tema o con **Preguntar** (💬) en
+una fila de sesión, la consulta se abre acotada a ese tema o conversación. Si ya
+está abierta, Sonara trae la misma ventana al frente y empieza un chat con el
+contexto pedido. También podés abrirla con `sonara chat` o pasar `--topic <id>` o
+`--conversation <id>`.
+
+La consulta corre en una ventana aparte: podés moverla, redimensionarla o
+cerrarla sin interrumpir la escucha ni una grabación. La IA puede listar, buscar
+y leer lo guardado dentro del contexto, pero no puede modificar
+conversaciones, temas ni asignaciones ni consultar Ajustes, claves o consumo.
+Los chips muestran qué buscó o leyó; tocá una conversación citada para abrirla
+en la ventana principal.
+
+El chat es **temporal**: cerrar la ventana, usar **Nuevo chat** o cambiar el
+contexto descarta el historial. **Enter** envía, **Shift+Enter** agrega una línea
+y **Detener** corta la respuesta sin borrar lo que ya llegó. No se crea una
+sesión para el chat.
+
+Por defecto usa el proveedor de texto de Ajustes. Podés elegir en la ventana
+**OpenAI**, **Azure OpenAI** o **DeepSeek** si ya está configurado, sin cambiar
+los Ajustes. Las consultas envían al proveedor elegido los mensajes del chat y
+los resultados de las búsquedas y lecturas. El consumo se registra en
+**Consumo → Función → Consulta**. La segunda instancia de WebKit usa alrededor
+de 150 MB extra sólo mientras la ventana está abierta.
+
 ## Conectar por MCP
 
 Sonara expone MCP **local por stdio** con el mismo ejecutable de la app. Abrí

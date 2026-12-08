@@ -55,7 +55,6 @@ type App struct {
 	client  *backend.Client
 	state   State
 	history []backend.ChatMessage
-	next    uint64
 	active  *question
 	wg      sync.WaitGroup
 }
@@ -85,11 +84,16 @@ func Run(assets fs.FS, icon []byte, args []string) error {
 		return err
 	}
 	a := &App{state: State{Scope: scope}}
+	var startup sync.Once
 	return wails.Run(&options.App{
 		Title: "Sonara · Consulta", Width: 560, Height: 760, MinWidth: 360, MinHeight: 400,
 		BackgroundColour: &options.RGBA{R: 24, G: 24, B: 24, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets}, Linux: &linux.Options{Icon: icon},
-		Bind: []any{a}, OnStartup: a.startup, OnShutdown: a.shutdown,
+		Bind: []any{a}, OnShutdown: a.shutdown,
+		OnDomReady: func(ctx context.Context) {
+			startup.Do(func() { a.startup(ctx) })
+			runtime.WindowExecJS(ctx, `window.__sonaraReady = true; window.dispatchEvent(new Event('sonara:ready'));`)
+		},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "sonara-chat", OnSecondInstanceLaunch: a.secondLaunch},
 	})
 }
@@ -142,19 +146,22 @@ func (a *App) shutdown(context.Context) {
 }
 
 func (a *App) secondLaunch(data options.SecondInstanceData) {
+	args := data.Args
+	if len(args) > 0 && args[0] == "chat" {
+		args = args[1:]
+	}
+	scope, err := parseScope(args)
 	a.mu.Lock()
 	ctx := a.ctx
+	if ctx == nil && err == nil {
+		a.state.Scope = scope
+	}
 	a.mu.Unlock()
 	if ctx == nil {
 		return
 	}
 	runtime.WindowUnminimise(ctx)
 	runtime.WindowShow(ctx)
-	args := data.Args
-	if len(args) > 0 && args[0] == "chat" {
-		args = args[1:]
-	}
-	scope, err := parseScope(args)
 	if err == nil {
 		_, err = a.SetContext(scope.Kind, scope.ID)
 	}

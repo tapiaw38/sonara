@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -23,6 +24,7 @@ func Run(assets fs.FS, icon []byte, args []string) error {
 	}
 	app := NewApp()
 	app.requestedSession = id
+	var startup sync.Once
 	return wails.Run(&options.App{
 		Title:            "Sonara",
 		Width:            1024,
@@ -30,13 +32,14 @@ func Run(assets fs.FS, icon []byte, args []string) error {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
 		Linux:            &linux.Options{Icon: icon, WindowIsTranslucent: true},
-		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		Bind:             []any{app},
+		// Wails v2 on Linux runs OnStartup before checking the single-instance
+		// lock. Only the process that loads the window may create a session or
+		// start the bridge.
 		OnDomReady: func(ctx context.Context) {
-			if id != "" {
-				runtime.EventsEmit(ctx, "session:open-requested", id)
-			}
+			startup.Do(func() { app.startup(ctx) })
+			runtime.WindowExecJS(ctx, `window.__sonaraReady = true; window.dispatchEvent(new Event('sonara:ready'));`)
 		},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "sonara-main", OnSecondInstanceLaunch: app.secondLaunch},
 	})
