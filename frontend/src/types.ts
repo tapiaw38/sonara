@@ -19,6 +19,7 @@ export type SessionRow = {
   messages: number
   preview: string
   title: string
+  topics: { id: string; name: string }[]
 }
 export type TranscriptEntry = {
   original: string

@@ -14,6 +14,10 @@ import {
   SetAudioLanguage,
   SetAudioSource,
   Sessions,
+  SessionsByTopic,
+  Topics,
+  SetSessionTopics,
+  RenameSession,
   ToggleAlwaysOnTop,
 } from '../wailsjs/go/app/App'
 import { WindowSetAlwaysOnTop } from '../wailsjs/runtime/runtime'
@@ -24,6 +28,8 @@ import TopBar from './components/TopBar.vue'
 import SessionSidebar from './components/SessionSidebar.vue'
 import ConsumptionDialog from './components/ConsumptionDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
+import TopicsDialog from './components/TopicsDialog.vue'
+import type { storage } from '../wailsjs/go/models'
 import SessionSetupDialog from './components/SessionSetupDialog.vue'
 import type { AudioSourceOption, SessionRow } from './types'
 
@@ -231,15 +237,52 @@ async function changePerspective(value: string) {
 }
 
 const sessions = ref<SessionRow[]>([])
+const topics = ref<storage.Topic[]>([])
+const selectedTopic = ref('')
+const showTopics = ref(false)
+let sessionsRequest = 0
+
+async function selectTopic(id: string) {
+  selectedTopic.value = id
+  await refreshSessions()
+}
+async function setSessionTopics(id: string, ids: string[]) {
+  try {
+    await SetSessionTopics(id, ids)
+    await refreshSessions()
+  } catch (error) {
+    sessionMessage.value = String(error)
+  }
+}
+async function renameSession(id: string, title: string) {
+  try {
+    await RenameSession(id, title)
+    await refreshSessions()
+  } catch (error) {
+    sessionMessage.value = String(error)
+  }
+}
 const currentSessionID = ref('')
 const sessionMessage = ref('')
 
 async function refreshSessions() {
+  const request = ++sessionsRequest
   try {
-    sessions.value = await Sessions()
+    const [newTopics, newSessions] = await Promise.all([
+      Topics(),
+      selectedTopic.value ? SessionsByTopic(selectedTopic.value) : Sessions(),
+    ])
+    if (request !== sessionsRequest) return
+    topics.value = newTopics
+    if (selectedTopic.value && !newTopics.some((topic) => topic.id === selectedTopic.value)) {
+      selectedTopic.value = ''
+      sessions.value = await Sessions()
+    } else {
+      sessions.value = newSessions
+    }
     sessionMessage.value = sessions.value.length ? '' : 'Sin sesiones guardadas todavía.'
-  } catch {
-    sessionMessage.value = 'No se pudo leer las sesiones guardadas.'
+  } catch (error) {
+    sessionMessage.value = String(error || 'No se pudo leer las sesiones guardadas.')
   }
 }
 
@@ -312,6 +355,12 @@ async function loadState() {
 window.addEventListener('mouseenter', () => {
   void ClaimWindowFocus()
 })
+window.addEventListener('focus', () => {
+  void refreshSessions()
+})
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void refreshSessions()
+})
 
 loadState()
 
@@ -366,6 +415,8 @@ async function toggleAlwaysOnTop() {
         :assistant-mode-label="assistantModeLabel"
         :started-at="startedAt"
         :sessions="sessions"
+        :topics="topics"
+        :selected-topic="selectedTopic"
         :current-session-id="currentSessionID"
         :view="view"
         :meeting-session-id="meetingSessionID"
@@ -376,6 +427,10 @@ async function toggleAlwaysOnTop() {
         @open-session="openSession"
         @remove-session="removeSession"
         @refresh-sessions="refreshSessions"
+        @select-topic="selectTopic"
+        @manage-topics="showTopics = true"
+        @set-session-topics="setSessionTopics"
+        @rename-session="renameSession"
       />
 
       <div class="content">
@@ -420,6 +475,7 @@ async function toggleAlwaysOnTop() {
       </div>
     </section>
 
+    <TopicsDialog v-model:show="showTopics" :topics="topics" @changed="refreshSessions" />
     <ConsumptionDialog v-if="showConsumption" @close="showConsumption = false" />
     <SettingsDialog
       v-model:show="showSettings"

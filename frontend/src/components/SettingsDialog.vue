@@ -17,6 +17,7 @@ import {
   SetVisionProvider,
   AIEndpoint,
   ProviderStatus,
+  MCPConnection,
 } from '../../wailsjs/go/app/App'
 import type { AudioSourceOption } from '../types'
 
@@ -61,11 +62,12 @@ const geminiKey = ref('')
 const geminiMessage = ref('')
 
 // Tabs: what changes often (Uso) first; keys are set once (Claves).
-type SettingsTab = 'uso' | 'claves' | 'audio'
+type SettingsTab = 'uso' | 'claves' | 'audio' | 'mcp'
 const tabs: { id: SettingsTab; label: string }[] = [
   { id: 'uso', label: 'Uso' },
   { id: 'claves', label: 'Claves' },
   { id: 'audio', label: 'Audio' },
+  { id: 'mcp', label: 'Conexión MCP' },
 ]
 const tabStorageKey = 'sonara.settingsTab'
 const storedTab = localStorage.getItem(tabStorageKey)
@@ -73,6 +75,29 @@ const tab = ref<SettingsTab>(
   tabs.some((t) => t.id === storedTab) ? (storedTab as SettingsTab) : 'uso',
 )
 watch(tab, (value) => localStorage.setItem(tabStorageKey, value))
+const mcpCommand = ref('')
+const mcpJSON = ref('')
+const mcpMessage = ref('')
+async function loadMCP() {
+  try {
+    const info = await MCPConnection()
+    mcpCommand.value = info.claudeCommand
+    mcpJSON.value = info.mcpServersJSON
+  } catch (error) {
+    mcpMessage.value = String(error)
+  }
+}
+async function copyMCP(value: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    mcpMessage.value = 'Copiado al portapapeles.'
+  } catch (error) {
+    mcpMessage.value = String(error)
+  }
+}
+watch(show, (open) => {
+  if (open) void loadMCP()
+})
 
 // Which providers have a key, so the dropdowns can flag the missing ones.
 const ready = ref({
@@ -705,6 +730,35 @@ onMounted(async () => {
             English
           </button>
         </div>
+      </div>
+      <div
+        v-show="tab === 'mcp'"
+        id="settings-panel-mcp"
+        class="settings-section"
+        role="tabpanel"
+        aria-labelledby="settings-tab-mcp"
+      >
+        <h3>Conexión MCP</h3>
+        <p>
+          El cliente MCP enviará las transcripciones que consulte a su proveedor de IA. Registrá
+          sólo clientes de confianza.
+        </p>
+        <p>
+          La IA puede consultar, buscar, resumir y preguntar (con la IA del cliente, sin gastar
+          créditos de Sonara), crear, editar y borrar temas, asignar o quitar conversaciones y
+          renombrarlas.
+        </p>
+        <p>
+          No puede borrar conversaciones ni modificar mensajes, transcripciones o ajustes. Tampoco
+          recibe claves de API ni registros de consumo.
+        </p>
+        <label for="mcp-claude">Claude Code</label>
+        <textarea id="mcp-claude" :value="mcpCommand" readonly rows="2" />
+        <button type="button" @click="copyMCP(mcpCommand)">Copiar comando</button>
+        <label for="mcp-json">Otros clientes (mcpServers)</label>
+        <textarea id="mcp-json" :value="mcpJSON" readonly rows="8" />
+        <button type="button" @click="copyMCP(mcpJSON)">Copiar JSON</button>
+        <small v-if="mcpMessage" role="status">{{ mcpMessage }}</small>
       </div>
     </section>
   </div>

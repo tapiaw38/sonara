@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { SessionRow } from '../types'
+import type { storage } from '../../wailsjs/go/models'
 
 defineProps<{
   assistantModeLabel: string
   startedAt: string
   sessions: SessionRow[]
+  topics: storage.Topic[]
+  selectedTopic: string
   currentSessionId: string
   view: 'copilot' | 'meeting' | 'practice'
   meetingSessionId: string
@@ -17,6 +20,10 @@ const emit = defineEmits<{
   (event: 'open-session', id: string): void
   (event: 'remove-session', id: string): void
   (event: 'refresh-sessions'): void
+  (event: 'select-topic', id: string): void
+  (event: 'manage-topics'): void
+  (event: 'set-session-topics', id: string, ids: string[]): void
+  (event: 'rename-session', id: string, title: string): void
 }>()
 
 const sidebarWidth = defineModel<number>('sidebarWidth', { default: 225 })
@@ -25,6 +32,30 @@ const resizing = defineModel<boolean>('resizing', { default: false })
 const sidebar = ref<HTMLElement | null>(null)
 const sidebarDrag = ref<{ pointerId: number; startX: number; startWidth: number } | null>(null)
 const showMobileSessions = ref(false)
+const assigningID = ref('')
+const chosenTopics = ref<string[]>([])
+const renamingID = ref('')
+const titleDraft = ref('')
+
+function editTopics(row: SessionRow) {
+  assigningID.value = assigningID.value === row.id ? '' : row.id
+  chosenTopics.value = row.topics?.map((topic) => topic.id) ?? []
+  renamingID.value = ''
+}
+function editTitle(row: SessionRow) {
+  renamingID.value = row.id
+  titleDraft.value = row.title || ''
+  assigningID.value = ''
+}
+function saveTitle() {
+  if (!titleDraft.value.trim()) return
+  emit('rename-session', renamingID.value, titleDraft.value)
+  renamingID.value = ''
+}
+function saveTopics() {
+  emit('set-session-topics', assigningID.value, [...chosenTopics.value])
+  assigningID.value = ''
+}
 
 function setSidebarWidth(width: number) {
   sidebarWidth.value = Math.max(160, Math.min(420, window.innerWidth - 420, Math.round(width)))
@@ -126,6 +157,16 @@ function sessionLabel(row: SessionRow) {
           ↻
         </button>
       </div>
+      <label for="session-topic-filter">Tema:</label>
+      <select
+        id="session-topic-filter"
+        :value="selectedTopic"
+        @change="emit('select-topic', ($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">Todas</option>
+        <option v-for="topic in topics" :key="topic.id" :value="topic.id">{{ topic.name }}</option>
+      </select>
+      <button type="button" @click="emit('manage-topics')">Administrar temas…</button>
       <ul v-if="sessions.length" class="session-list">
         <li
           v-for="row in sessions"
@@ -149,12 +190,46 @@ function sessionLabel(row: SessionRow) {
                 · en curso</span
               ></strong
             >
+            <span v-for="topic in row.topics || []" :key="topic.id" class="topic-chip">{{
+              topic.name
+            }}</span>
             <small
               >{{ sessionDate(row) }} · {{ row.messages }}
               {{ row.mode === 'meeting' ? 'frag' : 'msg'
               }}{{ row.title ? '' : ' · ' + row.mode }}</small
             >
           </button>
+          <button
+            type="button"
+            :aria-label="`Temas de ${sessionLabel(row)}`"
+            @click="editTopics(row)"
+          >
+            Temas…
+          </button>
+          <button
+            type="button"
+            :aria-label="`Renombrar ${sessionLabel(row)}`"
+            @click="editTitle(row)"
+          >
+            Renombrar
+          </button>
+          <div v-if="assigningID === row.id" class="topic-popover">
+            <label v-for="topic in topics" :key="topic.id">
+              <input v-model="chosenTopics" type="checkbox" :value="topic.id" />{{ topic.name }}
+            </label>
+            <button type="button" @click="saveTopics">Guardar temas</button>
+            <button type="button" @click="emit('manage-topics')">Nuevo tema</button>
+          </div>
+          <form v-if="renamingID === row.id" @submit.prevent="saveTitle">
+            <input
+              v-model="titleDraft"
+              required
+              maxlength="120"
+              :aria-label="`Nuevo título de ${sessionLabel(row)}`"
+            />
+            <button type="submit">Guardar título</button>
+            <button type="button" @click="renamingID = ''">Cancelar</button>
+          </form>
           <button
             v-if="row.id !== currentSessionId"
             class="session-delete"
