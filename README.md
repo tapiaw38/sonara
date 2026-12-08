@@ -120,6 +120,50 @@ Transcription runs in the cloud by default; the local engines are optional.
   For libraries in another location, set `SONARA_KOKORO_CUDA_LIBS` to their
   colon-separated library directories in the environment that launches Sonara.
 
+## Conectar por MCP
+
+Sonara expone MCP **local por stdio** con el mismo ejecutable de la app. Abrí
+Sonara al menos una vez para crear/actualizar su base. En Ajustes → Conexión MCP
+podés copiar el comando exacto para el ejecutable instalado. Por ejemplo:
+
+```sh
+claude mcp add sonara -- "$HOME/.local/bin/sonara" mcp
+claude mcp list
+```
+
+Para clientes que aceptan `mcpServers` (reemplazá la ruta por la absoluta de tu
+instalación):
+
+```json
+{
+  "mcpServers": {
+    "sonara": {
+      "command": "/home/usuario/.local/bin/sonara",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Las herramientas de **consulta** son `list_topics`, `list_conversations`,
+`get_conversation`, `search_conversations` y `get_topic_context`. Las de
+**organización** son `create_topic`, `update_topic`, `delete_topic`,
+`add_to_topic`, `remove_from_topic` y `rename_conversation`. Los prompts
+`summarize_conversation`, `summarize_topic`, `ask_conversation` y `ask_topic`
+usan la IA del cliente, **sin gastar créditos de Sonara**. La IA puede crear,
+editar y borrar temas, asignar o quitar conversaciones y renombrarlas; nunca
+puede borrar conversaciones, editar mensajes o transcripciones, cambiar ajustes
+ni acceder a claves de API o registros de consumo.
+
+**Privacidad:** al usar estas herramientas o prompts, el cliente MCP puede
+transmitir tus transcripciones a su proveedor de IA. Registrá sólo clientes
+de confianza. Sonara no abre puertos y no envía datos por sí mismo.
+
+SQLite usa WAL para que MCP funcione con la app abierta: aparecen
+`sonara.db-wal` y `sonara.db-shm`. Una copia de seguridad con la app abierta
+que copie sólo `sonara.db` puede omitir cambios recientes; cerrá la app y los
+clientes MCP antes de copiarla, o usá el mecanismo de backup de SQLite.
+
 ## Development
 
 ```sh
@@ -141,7 +185,7 @@ desktop entry and the icon.
 
 ## Project layout
 
-- `main.go`: only embeds the frontend and the icon and calls `app.Run`.
+- `main.go`: dispatches `mcp` before Wails, or starts the desktop app.
 - `internal/`: packages grouped by feature, each with its own tests.
   - `app`: the Wails façade. `App` and the methods bound to the UI, split by
     feature (`app_listen.go`, `app_sessions.go`, `meeting.go`, `practice.go`…).
