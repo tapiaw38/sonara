@@ -1,3 +1,5 @@
+//go:build !bindings
+
 // Command sonara is the desktop app. Everything lives in internal/app; this
 // file only embeds the frontend and the icon, which must sit beside it.
 package main
@@ -9,6 +11,7 @@ import (
 	"os"
 
 	"sonara/internal/app"
+	"sonara/internal/chatwin"
 	"sonara/internal/mcpserver"
 )
 
@@ -26,7 +29,14 @@ func main() {
 		}
 		return
 	}
-	if err := app.Run(assets, appIcon); err != nil {
+	if len(os.Args) > 1 && os.Args[1] == "chat" {
+		if err := chatwin.Run(assets, appIcon, os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "Sonara Consulta:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := app.Run(assets, appIcon, os.Args[1:]); err != nil {
 		println("Error:", err.Error())
 		os.Exit(1)
 	}

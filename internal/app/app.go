@@ -18,11 +18,12 @@ import (
 
 // App struct
 type App struct {
-	ctx           context.Context
-	backend       *sonaraBackend.Client
-	mu            sync.RWMutex
-	meetSpeaking  meetbridge.Tracker     // who Google Meet shows speaking
-	echoCanceller pipewire.EchoCanceller // while practicing, so you can talk over the interviewer
+	ctx              context.Context
+	requestedSession string // most recent --open target, consumed by the frontend
+	backend          *sonaraBackend.Client
+	mu               sync.RWMutex
+	meetSpeaking     meetbridge.Tracker     // who Google Meet shows speaking
+	echoCanceller    pipewire.EchoCanceller // while practicing, so you can talk over the interviewer
 	// meetingEcho keeps the speakers out of a meeting's microphone track. Its
 	// own node, so the copilot stopping its canceller never cuts a recording.
 	meetingEcho       pipewire.EchoCanceller

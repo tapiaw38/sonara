@@ -118,6 +118,10 @@ export function NewSession() {
   return window['go']['app']['App']['NewSession']();
 }
 
+export function OpenConsultation(arg1, arg2) {
+  return window['go']['app']['App']['OpenConsultation'](arg1, arg2);
+}
+
 export function OpenSession(arg1) {
   return window['go']['app']['App']['OpenSession'](arg1);
 }
@@ -268,6 +272,10 @@ export function StopMeetingTranscript() {
 
 export function StopPractice() {
   return window['go']['app']['App']['StopPractice']();
+}
+
+export function TakeRequestedSession() {
+  return window['go']['app']['App']['TakeRequestedSession']();
 }
 
 export function ToggleAlwaysOnTop() {

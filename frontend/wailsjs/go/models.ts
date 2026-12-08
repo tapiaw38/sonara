@@ -238,6 +238,20 @@ export namespace app {
 	        this.gemini = source["gemini"];
 	    }
 	}
+	export class RequestedSession {
+	    id: string;
+	    mode: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequestedSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.mode = source["mode"];
+	    }
+	}
 
 }
 
@@ -255,6 +269,82 @@ export namespace assistant {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.original = source["original"];
 	        this.translation = source["translation"];
+	    }
+	}
+
+}
+
+export namespace chatwin {
+	
+	export class Provider {
+	    name: string;
+	    label: string;
+	    ready: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Provider(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.label = source["label"];
+	        this.ready = source["ready"];
+	    }
+	}
+	export class State {
+	    scope: convtools.Scope;
+	    title: string;
+	    provider: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new State(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.scope = this.convertValues(source["scope"], convtools.Scope);
+	        this.title = source["title"];
+	        this.provider = source["provider"];
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace convtools {
+	
+	export class Scope {
+	    kind: string;
+	    id: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Scope(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.id = source["id"];
 	    }
 	}
 

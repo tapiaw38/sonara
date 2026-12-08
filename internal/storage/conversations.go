@@ -33,6 +33,12 @@ type Conversation struct {
 	MaxChars   int             `json:"maxChars"`
 }
 
+func (r Reader) SessionMode(id string) (string, error) {
+	var mode string
+	err := r.store.db.QueryRow("SELECT mode FROM sessions WHERE id=?", id).Scan(&mode)
+	return mode, err
+}
+
 func (r Reader) ListConversations(f ConversationFilter) ([]SessionSummary, error) {
 	limit := f.Limit
 	if limit <= 0 {

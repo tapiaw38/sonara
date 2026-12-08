@@ -62,6 +62,8 @@ export function Microphones():Promise<Array<pipewire.Source>>;
 
 export function NewSession():Promise<boolean>;
 
+export function OpenConsultation(arg1:string,arg2:string):Promise<void>;
+
 export function OpenSession(arg1:string):Promise<storage.OpenSessionResult>;
 
 export function PracticeRealtime():Promise<void>;
@@ -137,6 +139,8 @@ export function StopListening():Promise<boolean>;
 export function StopMeetingTranscript():Promise<app.MeetingStatus>;
 
 export function StopPractice():Promise<void>;
+
+export function TakeRequestedSession():Promise<app.RequestedSession>;
 
 export function ToggleAlwaysOnTop():Promise<boolean>;
 
