@@ -113,18 +113,3 @@ func TestFormatTranscript(t *testing.T) {
 		t.Errorf("export mismatch:\n%s\nwant:\n%s", got, want)
 	}
 }
-
-func TestNameInferenceTranscript(t *testing.T) {
-	segments := []storage.TranscriptSegment{
-		{Track: storage.TrackMicrophone, Status: storage.SegmentOK, Text: "Hola Pedro"},
-		{Track: storage.TrackOutput, Status: storage.SegmentOK, SpeakerKey: "spk_0", Text: "Hola, soy Pedro"},
-		{Track: storage.TrackOutput, Status: storage.SegmentOK, SpeakerKey: "", Text: "sin diarizar todavía"},
-		{Track: storage.TrackOutput, Status: storage.SegmentFailed, SpeakerKey: "spk_0", Text: ""},
-		{Track: storage.TrackOutput, Status: storage.SegmentOK, SpeakerKey: "spk_1", Text: "   "}, // blank text, must be skipped
-	}
-	got := NameInferenceTranscript(segments)
-	want := "Yo: Hola Pedro\nspk_0: Hola, soy Pedro\ngenerico: sin diarizar todavía\n"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}

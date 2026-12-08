@@ -16,7 +16,6 @@ import {
   SetMicrophone,
   StartMeetingTranscript,
   StopMeetingTranscript,
-  SuggestMeetingSpeakerNames,
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { usePanelResize } from '../composables/usePanelResize'
@@ -91,11 +90,6 @@ const list = ref<HTMLElement | null>(null)
 const editing = ref<SpeakerRef | null>(null)
 const draftName = ref('')
 const tick = ref(0)
-// Suggestions are never applied automatically: each one needs a click to
-// accept, same principle as every other rename in this panel.
-const suggestions = ref<Record<string, string>>({})
-const suggesting = ref(false)
-const suggestMessage = ref('')
 // Phase 3: a voluntary voice sample, used to clear echoes of the user's own
 // voice from the meeting_output track. Off until one is recorded.
 const hasVoiceSample = ref(false)
@@ -304,9 +298,7 @@ async function chooseMic(target: string) {
 }
 
 async function load(id: string) {
-  suggestions.value = {}
   partials.value = {}
-  suggestMessage.value = ''
   if (!id) {
     view.value = null
     return
@@ -415,45 +407,6 @@ async function retry() {
 function editName(ref: SpeakerRef) {
   editing.value = ref
   draftName.value = speaker(ref.track, ref.speakerKey)
-}
-
-async function suggestNames() {
-  if (!view.value) return
-  suggesting.value = true
-  suggestMessage.value = ''
-  try {
-    suggestions.value = await SuggestMeetingSpeakerNames(view.value.sessionId)
-    if (!Object.keys(suggestions.value).length)
-      suggestMessage.value = 'No se encontraron nombres mencionados en la conversación.'
-  } catch (error) {
-    suggestMessage.value = String(error)
-  } finally {
-    suggesting.value = false
-  }
-}
-
-async function acceptSuggestion(speakerKey: string) {
-  const name = suggestions.value[speakerKey]
-  const rest = { ...suggestions.value }
-  delete rest[speakerKey]
-  suggestions.value = rest
-  if (!view.value || !name) return
-  try {
-    view.value.speakers = await RenameMeetingSpeaker(
-      view.value.sessionId,
-      'meeting_output',
-      speakerKey,
-      name,
-    )
-  } catch (error) {
-    message.value = String(error)
-  }
-}
-
-function dismissSuggestion(speakerKey: string) {
-  const rest = { ...suggestions.value }
-  delete rest[speakerKey]
-  suggestions.value = rest
 }
 
 async function saveName() {
@@ -711,17 +664,6 @@ watch(
         </div>
         <small v-if="message" class="meeting-message" role="status">{{ message }}</small>
       </div>
-      <div v-if="Object.keys(suggestions).length" class="name-suggestions" role="status">
-        <span>Se mencionaron estos nombres en la conversación:</span>
-        <span v-for="(name, key) in suggestions" :key="key" class="suggestion-chip">
-          {{ speaker('meeting_output', key) }} → <strong>{{ name }}</strong>
-          <button title="Usar este nombre" @click="acceptSuggestion(key)">Aplicar</button>
-          <button title="Descartar" @click="dismissSuggestion(key)">×</button>
-        </span>
-      </div>
-      <small v-if="suggestMessage" class="meeting-message" role="status">{{
-        suggestMessage
-      }}</small>
     </div>
 
     <section
@@ -763,9 +705,6 @@ watch(
         </span>
         <div v-if="view?.segments.length" class="transcript-actions">
           <button class="meeting-secondary" @click="exportTxt">Exportar .txt</button>
-          <button class="meeting-secondary" :disabled="suggesting" @click="suggestNames">
-            {{ suggesting ? 'Buscando nombres…' : 'Sugerir nombres' }}
-          </button>
         </div>
       </div>
       <div v-if="view && (view.segments.length || partialRows.length)" ref="list" class="segments">
@@ -1010,49 +949,6 @@ watch(
   color: #a99dba;
   font-size: 11px;
   overflow-wrap: anywhere;
-}
-.name-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 9px 11px;
-  border-radius: 7px;
-  border: 1px solid rgb(62 126 108 / var(--surface-opacity));
-  background: rgb(20 40 34 / var(--surface-opacity));
-  color: #a9c9bd;
-  font-size: 10px;
-}
-.suggestion-chip {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: rgb(14 26 22 / var(--surface-opacity));
-}
-.suggestion-chip strong {
-  color: #b9f2df;
-}
-.suggestion-chip button {
-  padding: 2px 7px;
-  border-radius: 4px;
-  color: #0c1e18;
-  background: rgb(98 215 179 / var(--surface-opacity));
-  font-size: 9px;
-  font-weight: 700;
-  transition: background 0.15s ease;
-}
-.suggestion-chip button:hover {
-  background: rgb(118 230 196 / var(--surface-opacity));
-}
-.suggestion-chip button[title='Descartar'] {
-  color: #d7dce0;
-  background: rgb(44 48 54 / var(--surface-opacity));
-  font-weight: 400;
-}
-.suggestion-chip button[title='Descartar']:hover {
-  background: rgb(58 63 70 / var(--surface-opacity));
 }
 .meeting-transcript {
   min-height: 300px;

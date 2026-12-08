@@ -138,8 +138,6 @@ export function StopMeetingTranscript():Promise<app.MeetingStatus>;
 
 export function StopPractice():Promise<void>;
 
-export function SuggestMeetingSpeakerNames(arg1:string):Promise<Record<string, string>>;
-
 export function ToggleAlwaysOnTop():Promise<boolean>;
 
 export function Topics():Promise<Array<storage.Topic>>;

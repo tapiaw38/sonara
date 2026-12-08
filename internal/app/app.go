@@ -99,8 +99,6 @@ type App struct {
 	// voiceRetractions counts replies taken back (speculation that did not
 	// hold); the UI drops the message it started for each one.
 	voiceRetractions uint64
-	// suggestNamesHook is the test seam for name_suggestions.go's backend call.
-	suggestNamesHook func(ctx context.Context, transcript string) (map[string]string, error)
 	// microphonesHook is the test seam for Microphones(), so SetMicrophone can
 	// be tested end to end without a real pw-dump call.
 	microphonesHook func(ctx context.Context) ([]pipewire.Source, error)

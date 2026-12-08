@@ -270,10 +270,6 @@ export function StopPractice() {
   return window['go']['app']['App']['StopPractice']();
 }
 
-export function SuggestMeetingSpeakerNames(arg1) {
-  return window['go']['app']['App']['SuggestMeetingSpeakerNames'](arg1);
-}
-
 export function ToggleAlwaysOnTop() {
   return window['go']['app']['App']['ToggleAlwaysOnTop']();
 }
