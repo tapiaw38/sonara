@@ -3,6 +3,7 @@ package storage
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTopicContextBudgetAndChronology(t *testing.T) {
@@ -167,5 +168,62 @@ func TestSearchTitlesAndUnicodeCase(t *testing.T) {
 	results, err = reader.SearchConversations("Épica", "", "", 10)
 	if err != nil || len(results) != 1 || results[0].Field != "text" || results[0].TurnIndex == nil || *results[0].TurnIndex != 1 || results[0].Speaker != "Yo" {
 		t.Fatalf("unicode: %+v %v", results, err)
+	}
+}
+
+// The store has one connection: a query issued while another's rows are
+// still open waits for itself forever. Searching a meeting resolves speaker
+// names, which once did exactly that and froze the consultation window.
+func TestSearchMeetingResolvesNamesWithoutHanging(t *testing.T) {
+	s := openTestStore(t)
+	if err := s.SaveSession("m", MeetingMode, "es"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSpeakerName("m", TrackOutput, "spk_0", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"inventario de consignación", "el inventario de Liverpool"} {
+		if _, err := s.InsertSegment("m", TranscriptSegment{Track: TrackOutput, SpeakerKey: "spk_0", Status: SegmentOK, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type outcome struct {
+		results []SearchResult
+		err     error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		results, err := s.ConversationReader().SearchConversations("inventario", "", "", 10)
+		done <- outcome{results, err}
+	}()
+	select {
+	case got := <-done:
+		if got.err != nil || len(got.results) != 2 || got.results[0].Speaker != "Ana" || got.results[1].Speaker != "Ana" {
+			t.Fatalf("results: %+v %v", got.results, got.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("searching a meeting hangs")
+	}
+}
+
+func TestSearchMatchesEveryWordNotTheExactPhrase(t *testing.T) {
+	s := openTestStore(t)
+	if err := s.SaveSession("m", MeetingMode, "es"); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"No, el tema de los inventarios de consignación", "la consignación vence el lunes"} {
+		if _, err := s.InsertSegment("m", TranscriptSegment{Track: TrackOutput, Status: SegmentOK, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := s.ConversationReader()
+	results, err := reader.SearchConversations("inventario de consignación", "", "", 10)
+	if err != nil || len(results) != 1 || results[0].TurnIndex == nil || *results[0].TurnIndex != 0 {
+		t.Fatalf("words: %+v %v", results, err)
+	}
+	// Order does not matter, and a non-ASCII word still folds case.
+	results, err = reader.SearchConversations("CONSIGNACIÓN inventarios", "", "", 10)
+	if err != nil || len(results) != 1 {
+		t.Fatalf("order and case: %+v %v", results, err)
 	}
 }

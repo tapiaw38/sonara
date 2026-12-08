@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -211,6 +212,46 @@ func snippet(text, foldedQuery string) string {
 	return string(runes[start:end])
 }
 
+// searchTerms splits a lowercase query into words. A query with no letters or
+// digits ("%_") is kept whole, so symbols can still be searched literally.
+func searchTerms(folded string) []string {
+	words := strings.FieldsFunc(folded, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	if len(words) == 0 {
+		return []string{folded}
+	}
+	return words
+}
+
+func matchesAll(text string, terms []string) bool {
+	lower := strings.ToLower(text)
+	for _, term := range terms {
+		if !strings.Contains(lower, term) {
+			return false
+		}
+	}
+	return true
+}
+
+// longestASCII is the word SQLite can prefilter on: LIKE folds only ASCII.
+func longestASCII(terms []string) string {
+	best := ""
+	for _, term := range terms {
+		if isASCII(term) && len(term) > len(best) {
+			best = term
+		}
+	}
+	return best
+}
+
+// snippetTerm centres the snippet on the whole phrase when it appears, or on
+// the first word otherwise.
+func snippetTerm(text, folded string, terms []string) string {
+	if strings.Contains(strings.ToLower(text), folded) {
+		return folded
+	}
+	return terms[0]
+}
+
 func isASCII(text string) bool {
 	for i := 0; i < len(text); i++ {
 		if text[i] >= utf8.RuneSelf {
@@ -254,10 +295,15 @@ func (r Reader) searchConversations(query, topic, mode string, limit int, sessio
 		}
 		topicID = t.ID
 	}
+	// A turn matches when it holds every word, in any order and inside longer
+	// words: "inventario de consignación" finds "inventarios de consignación".
+	// The exact phrase was too strict and the model took "no results" for
+	// "never discussed".
 	folded := strings.ToLower(query)
+	terms := searchTerms(folded)
 	like := "%"
-	if isASCII(query) {
-		like = "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(query) + "%"
+	if longest := longestASCII(terms); longest != "" {
+		like = "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(longest) + "%"
 	}
 	// The topic clause only exists with a topic: a database from before
 	// topics has no topic_sessions table to name.
@@ -299,7 +345,7 @@ func (r Reader) searchConversations(query, topic, mode string, limit int, sessio
 		return nil, err
 	}
 	for _, h := range titles {
-		if strings.Contains(strings.ToLower(h.title), folded) && add(SearchResult{ConversationID: h.id, Title: h.title, StartedAt: h.at, Field: "title", Snippet: snippet(h.title, folded)}) {
+		if matchesAll(h.title, terms) && add(SearchResult{ConversationID: h.id, Title: h.title, StartedAt: h.at, Field: "title", Snippet: snippet(h.title, snippetTerm(h.title, folded, terms))}) {
 			return results, nil
 		}
 	}
@@ -321,34 +367,52 @@ func (r Reader) searchConversations(query, topic, mode string, limit int, sessio
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	names := map[string]map[string]string{}
+	// Read every candidate and close the rows before resolving speaker names:
+	// the store has a single connection, so querying names while these rows
+	// are open waits for itself forever.
+	type textHit struct {
+		result            SearchResult
+		track, speakerKey string
+	}
+	var hits []textHit
 	for rows.Next() {
-		var h SearchResult
+		var h textHit
 		var idx int
-		var track, speakerKey, text string
-		if err = rows.Scan(&h.ConversationID, &h.Title, &h.StartedAt, &idx, &h.Speaker, &track, &speakerKey, &text); err != nil {
+		var text string
+		if err = rows.Scan(&h.result.ConversationID, &h.result.Title, &h.result.StartedAt, &idx, &h.result.Speaker, &h.track, &h.speakerKey, &text); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		if !strings.Contains(strings.ToLower(text), folded) {
+		if !matchesAll(text, terms) {
 			continue
 		}
-		if track != "" {
-			if names[h.ConversationID] == nil {
-				if names[h.ConversationID], err = r.store.SpeakerNames(h.ConversationID); err != nil {
-					return nil, err
-				}
-			}
-			h.Speaker = names[h.ConversationID][SpeakerDisplayKey(track, speakerKey)]
-		}
-		h.Field = "text"
-		h.TurnIndex = &idx
-		h.Snippet = snippet(text, folded)
-		if add(h) {
+		h.result.Field = "text"
+		h.result.TurnIndex = &idx
+		h.result.Snippet = snippet(text, snippetTerm(text, folded, terms))
+		hits = append(hits, h)
+		if len(results)+len(hits) >= limit {
 			break
 		}
 	}
-	return results, rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]map[string]string{}
+	for _, h := range hits {
+		if h.track != "" {
+			id := h.result.ConversationID
+			if names[id] == nil {
+				if names[id], err = r.store.SpeakerNames(id); err != nil {
+					return nil, err
+				}
+			}
+			h.result.Speaker = names[id][SpeakerDisplayKey(h.track, h.speakerKey)]
+		}
+		results = append(results, h.result)
+	}
+	return results, nil
 }
 
 // charLimit bounds a response budget. Below the minimum a page would hold

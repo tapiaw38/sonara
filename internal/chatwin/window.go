@@ -3,6 +3,7 @@ package chatwin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -136,7 +138,14 @@ func (a *App) shutdown(context.Context) {
 	a.invalidate()
 	a.ctx = nil
 	a.mu.Unlock()
-	a.wg.Wait()
+	// Closing must not depend on a question that ignores cancellation.
+	waited := make(chan struct{})
+	go func() { a.wg.Wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		log.Printf("consulta: se cerró sin esperar una pregunta trabada")
+	}
 	if a.client != nil {
 		a.client.Close()
 	}
@@ -263,13 +272,25 @@ func (a *App) reset() {
 	}
 }
 func (a *App) NewChat() { a.mu.Lock(); defer a.mu.Unlock(); a.reset() }
+
+// Stop frees the window at once. The question's goroutine is cancelled and
+// its late events are dropped, so a step that ignores cancellation (a hung
+// query, a stalled stream) can never keep the chat stuck "in progress".
 func (a *App) Stop() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.active != nil {
-		a.active.cancel()
+	if a.active == nil {
+		return
+	}
+	a.active.cancel()
+	a.active = nil
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "consult:done", false)
 	}
 }
+
+// questionTimeout bounds one question, tools and model rounds included.
+const questionTimeout = 3 * time.Minute
 
 func (a *App) Send(text string) error {
 	a.mu.Lock()
@@ -294,7 +315,8 @@ func (a *App) Send(text string) error {
 	if !ready {
 		return fmt.Errorf("el proveedor %q no está configurado", state.Provider)
 	}
-	ctx, cancel := context.WithCancel(a.ctx)
+	// No answer is worth waiting longer for; past this the window frees itself.
+	ctx, cancel := context.WithTimeout(a.ctx, questionTimeout)
 	q := &question{cancel: cancel}
 	a.active = q
 	history := a.history
@@ -320,7 +342,10 @@ func (a *App) Send(text string) error {
 		if err == nil {
 			a.history = result.History
 		}
-		if err != nil && ctx.Err() == nil {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			runtime.EventsEmit(a.ctx, "consult:error", fmt.Sprintf("%s: la respuesta tardó más de %s y se canceló", state.Provider, questionTimeout))
+		case err != nil && ctx.Err() == nil:
 			runtime.EventsEmit(a.ctx, "consult:error", fmt.Sprintf("%s: %v", state.Provider, err))
 		}
 		runtime.EventsEmit(a.ctx, "consult:done", result.Incomplete)

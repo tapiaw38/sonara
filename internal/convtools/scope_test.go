@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"sonara/internal/storage"
 )
@@ -67,6 +68,67 @@ func TestQueriesScope(t *testing.T) {
 		must(err)
 		if !strings.Contains(string(out), "Webhook inside") || strings.Contains(string(out), "outside") {
 			t.Errorf("%s: unexpected results %s", scope.Kind, out)
+		}
+	}
+}
+
+// The store has a single connection, so a tool that queries while another
+// query's rows are open never returns. Every read tool, in every scope, runs
+// here against a meeting with named speakers inside a topic, under a deadline.
+func TestEveryQueryToolReturnsOnAMeeting(t *testing.T) {
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "sonara.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	topic, err := db.CreateTopic("Gapsi", "inventarios")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSession("m", storage.MeetingMode, "es"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSpeakerName("m", storage.TrackOutput, "spk_0", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	for _, seg := range []storage.TranscriptSegment{
+		{Track: storage.TrackOutput, SpeakerKey: "spk_0", Status: storage.SegmentOK, Text: "el inventario de consignación"},
+		{Track: storage.TrackMicrophone, Status: storage.SegmentOK, Text: "y el inventario de Liverpool"},
+		{Track: storage.TrackOutput, Status: storage.SegmentGap},
+	} {
+		if _, err := db.InsertSegment("m", seg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.SetSessionTopics("m", []string{topic.ID}); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]string{
+		"list_topics":          `{}`,
+		"list_conversations":   `{}`,
+		"get_conversation":     `{"id":"m"}`,
+		"search_conversations": `{"query":"inventario"}`,
+		"get_topic_context":    `{"topic":"Gapsi"}`,
+	}
+	for _, scope := range []Scope{{Kind: All}, {Kind: Topic, ID: topic.ID}, {Kind: Conversation, ID: "m"}} {
+		tools, err := Queries(db.ConversationReader(), scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range tools {
+			done := make(chan error, 1)
+			go func() {
+				_, err := tool.Run(context.Background(), json.RawMessage(args[tool.Name]))
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err != nil && !errors.Is(err, errOutside) {
+					t.Errorf("%s in %s: %v", tool.Name, scope.Kind, err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s in %s never returns", tool.Name, scope.Kind)
+			}
 		}
 	}
 }

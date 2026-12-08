@@ -156,7 +156,7 @@ func Catalog(access Access) []Tool {
 			c, err := access.Reader.GetConversation(in.ID, in.Offset, in.MaxChars)
 			return c, err
 		}),
-		define("search_conversations", "Buscar texto sin distinguir mayúsculas (también con tildes y ñ) en los títulos (field=title) y en lo dicho (field=text, con turnIndex para get_conversation). Filtros opcionales por tema y modo.", Read, func(in searchInput) (searchOutput, error) {
+		define("search_conversations", "Buscar palabras sin distinguir mayúsculas (también con tildes y ñ) en los títulos (field=title) y en lo dicho (field=text, con turnIndex para get_conversation). Coincide si están todas las palabras, en cualquier orden y aunque sean parte de otra (inventario encuentra inventarios). Sin resultados no significa que no se habló del tema. Filtros opcionales por tema y modo.", Read, func(in searchInput) (searchOutput, error) {
 			if access.Err != nil {
 				return searchOutput{}, access.Err
 			}
