@@ -17,6 +17,13 @@ func (r Reader) RecentSessions(limit int, topic ...string) ([]SessionSummary, er
 	return r.store.RecentSessions(limit, topic...)
 }
 
+// TopicContains checks membership without reading any conversation turns.
+func (r Reader) TopicContains(topicID, conversationID string) (bool, error) {
+	var present bool
+	err := r.store.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM topic_sessions WHERE topic_id=? AND session_id=?)`, topicID, conversationID).Scan(&present)
+	return present, err
+}
+
 func (o Organizer) CreateTopic(name, description string) (Topic, error) {
 	return o.store.CreateTopic(name, description)
 }

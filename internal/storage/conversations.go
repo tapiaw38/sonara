@@ -218,6 +218,18 @@ func isASCII(text string) bool {
 // alphabet. SQLite's LIKE folds ASCII only, so it prefilters only ASCII
 // queries; the final match is always Go's Unicode fold.
 func (r Reader) SearchConversations(query, topic, mode string, limit int) ([]SearchResult, error) {
+	return r.searchConversations(query, topic, mode, limit, nil)
+}
+
+// SearchConversation applies the ID filter before counting or ranking hits.
+func (r Reader) SearchConversation(id, query, mode string, limit int) ([]SearchResult, error) {
+	if id == "" {
+		return nil, fmt.Errorf("falta el ID de la conversación")
+	}
+	return r.searchConversations(query, "", mode, limit, &id)
+}
+
+func (r Reader) searchConversations(query, topic, mode string, limit int, sessionID *string) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, fmt.Errorf("la búsqueda no puede estar vacía")
@@ -245,6 +257,10 @@ func (r Reader) SearchConversations(query, topic, mode string, limit int) ([]Sea
 	// topics has no topic_sessions table to name.
 	scope := ` (?='' OR s.mode=?)`
 	scopeArgs := []any{mode, mode}
+	if sessionID != nil {
+		scope += ` AND s.id=?`
+		scopeArgs = append(scopeArgs, *sessionID)
+	}
 	if topicID != "" {
 		scope += ` AND EXISTS(SELECT 1 FROM topic_sessions ts WHERE ts.session_id=s.id AND ts.topic_id=?)`
 		scopeArgs = append(scopeArgs, topicID)

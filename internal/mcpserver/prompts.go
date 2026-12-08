@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"sonara/internal/convtools"
 )
 
 func registerPrompts(s *mcp.Server, access Access) {
@@ -31,7 +32,7 @@ func registerPrompts(s *mcp.Server, access Access) {
 			var content any
 			var err error
 			if d.topic {
-				if err = requireTopics(access); err != nil {
+				if err = convtools.RequireTopics(access); err != nil {
 					return nil, err
 				}
 				content, err = access.Reader.GetTopicContext(req.Params.Arguments["topic"], 0)
