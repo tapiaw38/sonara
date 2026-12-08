@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -34,6 +35,8 @@ func (a *App) OpenConsultation(kind, id string) error {
 	if err != nil {
 		return err
 	}
+	// The consultation closes itself once this window's process is gone.
+	args = append(args, "--parent", strconv.Itoa(os.Getpid()))
 	cmd := exec.Command(exe, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -59,10 +61,36 @@ type App struct {
 	history []backend.ChatMessage
 	active  *question
 	wg      sync.WaitGroup
+	// parent is the main window's process: the consultation closes with it.
+	// 0 when launched by hand, which keeps the window independent.
+	parent atomic.Int64
 }
 
 type question struct {
 	cancel context.CancelFunc
+}
+
+// parseArgs reads the scope and, anywhere in the list, --parent <pid>.
+func parseArgs(args []string) (convtools.Scope, int, error) {
+	parent := 0
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--parent" {
+			if i+1 >= len(args) {
+				return convtools.Scope{}, 0, fmt.Errorf("falta el proceso después de --parent")
+			}
+			pid, err := strconv.Atoi(args[i+1])
+			if err != nil || pid <= 0 {
+				return convtools.Scope{}, 0, fmt.Errorf("proceso inválido: %q", args[i+1])
+			}
+			parent = pid
+			i++
+			continue
+		}
+		rest = append(rest, args[i])
+	}
+	scope, err := parseScope(rest)
+	return scope, parent, err
 }
 
 func parseScope(args []string) (convtools.Scope, error) {
@@ -81,11 +109,12 @@ func parseScope(args []string) (convtools.Scope, error) {
 }
 
 func Run(assets fs.FS, icon []byte, args []string) error {
-	scope, err := parseScope(args)
+	scope, parent, err := parseArgs(args)
 	if err != nil {
 		return err
 	}
 	a := &App{state: State{Scope: scope}}
+	a.parent.Store(int64(parent))
 	var startup sync.Once
 	return wails.Run(&options.App{
 		Title: "Sonara · Consulta", Width: 560, Height: 760, MinWidth: 360, MinHeight: 400,
@@ -101,6 +130,7 @@ func Run(assets fs.FS, icon []byte, args []string) error {
 }
 
 func (a *App) startup(ctx context.Context) {
+	go a.watchParent(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.ctx = ctx
@@ -133,6 +163,42 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 
+// watchParent closes the consultation once the main window that opened it is
+// gone, whether it was closed or crashed.
+func (a *App) watchParent(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+		if pid := int(a.parent.Load()); pid > 0 && !processAlive(pid) {
+			log.Printf("consulta: la ventana principal (proceso %d) se cerró", pid)
+			runtime.Quit(ctx)
+			return
+		}
+	}
+}
+
+// processAlive also checks the executable, so a recycled PID that now belongs
+// to something else does not keep the window open.
+func processAlive(pid int) bool {
+	if err := syscall.Kill(pid, 0); err != nil && !errors.Is(err, syscall.EPERM) {
+		return false
+	}
+	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		return false
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return true
+	}
+	// Reinstalling replaces the binary under running processes, which Linux
+	// then reports as "<path> (deleted)" for either side.
+	return strings.TrimSuffix(exe, " (deleted)") == strings.TrimSuffix(self, " (deleted)")
+}
+
 func (a *App) shutdown(context.Context) {
 	a.mu.Lock()
 	a.invalidate()
@@ -159,7 +225,11 @@ func (a *App) secondLaunch(data options.SecondInstanceData) {
 	if len(args) > 0 && args[0] == "chat" {
 		args = args[1:]
 	}
-	scope, err := parseScope(args)
+	scope, parent, err := parseArgs(args)
+	if parent > 0 {
+		// Adopted by whichever main window asked last.
+		a.parent.Store(int64(parent))
+	}
 	a.mu.Lock()
 	ctx := a.ctx
 	if ctx == nil && err == nil {
