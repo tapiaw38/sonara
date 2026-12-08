@@ -18,6 +18,7 @@ import {
 } from '../../wailsjs/go/app/App'
 import type { Message, TranscriptEntry } from '../types'
 import TranscriptTurnText from '../components/TranscriptTurnText.vue'
+import { copyText } from '../clipboard'
 import TranslationsToggle from '../components/TranslationsToggle.vue'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
@@ -330,16 +331,13 @@ async function handleMessageClick(event: MouseEvent) {
   if (!button) return
   const code = button.parentElement?.querySelector('code')?.textContent || ''
   try {
-    await navigator.clipboard.writeText(code)
+    await copyText(code)
   } catch {
-    const input = document.createElement('textarea')
-    input.value = code
-    input.style.position = 'fixed'
-    input.style.opacity = '0'
-    document.body.append(input)
-    input.select()
-    document.execCommand('copy')
-    input.remove()
+    button.textContent = 'Error'
+    window.setTimeout(() => {
+      if (button.isConnected) button.textContent = 'Copiar'
+    }, 1400)
+    return
   }
   button.textContent = 'Copiado'
   window.setTimeout(() => {

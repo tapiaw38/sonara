@@ -20,6 +20,7 @@ import {
   MCPConnection,
 } from '../../wailsjs/go/app/App'
 import type { AudioSourceOption } from '../types'
+import { copyText } from '../clipboard'
 
 defineProps<{
   audioSources: AudioSourceOption[]
@@ -92,7 +93,7 @@ let copiedTimer = 0
 async function copyMCP(value: string, which: string) {
   mcpMessage.value = ''
   try {
-    await navigator.clipboard.writeText(value)
+    await copyText(value)
     copied.value = which
     window.clearTimeout(copiedTimer)
     copiedTimer = window.setTimeout(() => (copied.value = ''), 1400)
