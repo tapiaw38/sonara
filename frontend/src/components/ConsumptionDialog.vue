@@ -26,6 +26,7 @@ const labels: Record<string, string> = {
   local: 'Local',
   gemini: 'Gemini',
   copilot: 'Copiloto',
+  consultation: 'Consulta',
   practice: 'Práctica',
   'live-transcription': 'Transcripción en vivo',
   'meeting-transcription': 'Transcripción de reunión',

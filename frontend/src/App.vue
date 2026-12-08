@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   AIEndpoint,
   AudioSources,
@@ -8,6 +8,7 @@ import {
   GetSessionProfile,
   ListeningStatus,
   NewSession,
+  OpenConsultation,
   OpenSession,
   SaveSessionProfile,
   SetAssistantMode,
@@ -18,9 +19,10 @@ import {
   Topics,
   SetSessionTopics,
   RenameSession,
+  TakeRequestedSession,
   ToggleAlwaysOnTop,
 } from '../wailsjs/go/app/App'
-import { WindowSetAlwaysOnTop } from '../wailsjs/runtime/runtime'
+import { EventsOn, WindowSetAlwaysOnTop } from '../wailsjs/runtime/runtime'
 import CopilotView from './views/CopilotView.vue'
 import MeetingView from './views/MeetingView.vue'
 import PracticeView from './views/PracticeView.vue'
@@ -293,27 +295,24 @@ async function refreshSessions() {
 
 // Reopening replaces the conversation and shows every saved message. The
 // backend keeps only the recent messages in prompt context.
-async function openSession(id: string) {
-  const row = sessions.value.find((item) => item.id === id)
+async function openSession(id: string, requestedMode?: string) {
+  const mode = requestedMode ?? sessions.value.find((item) => item.id === id)?.mode
   // A saved meeting is read, not resumed: opening it must not replace the
   // copilot's conversation, so it never goes through OpenSession.
-  if (row?.mode === 'meeting') {
+  if (mode === 'meeting') {
     meetingSessionID.value = id
     view.value = 'meeting'
     return
   }
-  if (id === currentSessionID.value) return
   view.value = 'copilot'
+  if (id === currentSessionID.value) return
   copilotRef.value?.beginSessionSwitch()
   try {
     const opened = await OpenSession(id)
-    const selected = sessions.value.find((item) => item.id === id)
     sessions.value = opened.sessions
     await copilotRef.value?.restoreOpenedSession(opened)
     currentSessionID.value = id
-    await setMode(
-      selected?.mode && copilotModes.includes(selected.mode) ? selected.mode : assistantMode.value,
-    )
+    await setMode(mode && copilotModes.includes(mode) ? mode : assistantMode.value)
     await activateSessionProfile(id)
     sessionMessage.value = 'Sesión reabierta. El contexto volvió al prompt.'
   } catch (error) {
@@ -370,7 +369,35 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) void refreshSessions()
 })
 
-loadState()
+const initialized = loadState()
+let openingSession = initialized
+let offRequestedSession: (() => void) | undefined
+
+function openRequestedSession() {
+  openingSession = openingSession.then(async () => {
+    try {
+      const target = await TakeRequestedSession()
+      if (target.id) await openSession(target.id, target.mode)
+    } catch (error) {
+      sessionMessage.value = String(error)
+    }
+  })
+}
+
+onMounted(() => {
+  if (!('runtime' in window)) return
+  offRequestedSession = EventsOn('session:open-requested', openRequestedSession)
+  openRequestedSession()
+})
+onUnmounted(() => offRequestedSession?.())
+
+async function consult(kind: string, id = '') {
+  try {
+    await OpenConsultation(kind, id)
+  } catch (error) {
+    sessionMessage.value = String(error)
+  }
+}
 
 async function toggleAlwaysOnTop() {
   const target = !alwaysOnTop.value
@@ -409,6 +436,7 @@ async function toggleAlwaysOnTop() {
       @show-practice="view = 'practice'"
       @open-settings="showSettings = true"
       @open-consumption="showConsumption = true"
+      @open-consultation="consult('all')"
       @toggle-always-on-top="toggleAlwaysOnTop"
       @refresh-audio-sources="refreshAudioSources"
       @select-audio-source="selectAudioSource"
@@ -440,6 +468,7 @@ async function toggleAlwaysOnTop() {
         @start-meeting="meetingRef?.start()"
         @new-practice="practiceRef?.reset()"
         @open-session="openSession"
+        @consult="consult"
         @remove-session="removeSession"
         @refresh-sessions="refreshSessions"
         @select-topic="selectTopic"

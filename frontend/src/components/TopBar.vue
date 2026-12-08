@@ -21,6 +21,7 @@ const emit = defineEmits<{
   (event: 'show-practice'): void
   (event: 'open-settings'): void
   (event: 'open-consumption'): void
+  (event: 'open-consultation'): void
   (event: 'toggle-always-on-top'): void
   (event: 'refresh-audio-sources'): void
   (event: 'select-audio-source', target: string): void
@@ -117,6 +118,7 @@ function toggleAudioSources() {
       <button :class="{ active: view === 'practice' }" @click="emit('show-practice')">
         Práctica
       </button>
+      <button type="button" @click="emit('open-consultation')">Consultar</button>
     </nav>
     <div class="meeting-state">
       <span class="status-dot" :class="statusClass"></span>{{ statusLabel }}

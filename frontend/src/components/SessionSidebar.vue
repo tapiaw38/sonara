@@ -25,6 +25,7 @@ const emit = defineEmits<{
   (event: 'start-meeting'): void
   (event: 'new-practice'): void
   (event: 'open-session', id: string): void
+  (event: 'consult', kind: 'topic' | 'conversation', id: string): void
   (event: 'remove-session', id: string): void
   (event: 'refresh-sessions'): void
   (event: 'select-topic', id: string): void
@@ -89,6 +90,17 @@ function toggleGroup(id: string) {
   localStorage.setItem(collapsedKey, JSON.stringify(collapsed.value))
 }
 const isCollapsed = (id: string) => !props.selectedTopic && collapsed.value.includes(id)
+
+function closeTopicMenu(event: Event) {
+  if (event.currentTarget instanceof HTMLElement) {
+    event.currentTarget.closest('details')?.removeAttribute('open')
+  }
+}
+
+function askTopic(event: Event, id: string) {
+  closeTopicMenu(event)
+  emit('consult', 'topic', id)
+}
 
 function topicIDs(row: SessionRow) {
   return row.topics?.map((topic) => topic.id) ?? []
@@ -472,22 +484,32 @@ function isOpen(row: SessionRow) {
         >
           Todas
         </button>
-        <button
-          v-for="topic in topics"
-          :key="topic.id"
-          type="button"
-          class="topic-badge"
-          :class="{
-            active: selectedTopic === topic.id,
-            'drop-over': drag?.active && drag.over === topic.id,
-          }"
-          :data-drop-topic="topic.id"
-          :aria-pressed="selectedTopic === topic.id"
-          :title="topic.description || topic.name"
-          @click="emit('select-topic', selectedTopic === topic.id ? '' : topic.id)"
-        >
-          {{ topic.name }}<span class="badge-count">{{ topic.conversations }}</span>
-        </button>
+        <div v-for="topic in topics" :key="topic.id" class="topic-badge-group">
+          <button
+            type="button"
+            class="topic-badge"
+            :class="{
+              active: selectedTopic === topic.id,
+              'drop-over': drag?.active && drag.over === topic.id,
+            }"
+            :data-drop-topic="topic.id"
+            :aria-pressed="selectedTopic === topic.id"
+            :title="topic.description || topic.name"
+            @click="emit('select-topic', selectedTopic === topic.id ? '' : topic.id)"
+          >
+            {{ topic.name }}<span class="badge-count">{{ topic.conversations }}</span>
+          </button>
+          <details class="topic-badge-menu" @keydown.esc="closeTopicMenu">
+            <summary class="topic-badge" :aria-label="`Acciones de ${topic.name}`">⋯</summary>
+            <button
+              type="button"
+              class="topic-badge topic-badge-menu-action"
+              @click="askTopic($event, topic.id)"
+            >
+              Preguntar
+            </button>
+          </details>
+        </div>
       </div>
 
       <div v-if="visibleSessions.length" class="session-list">
@@ -555,6 +577,15 @@ function isOpen(row: SessionRow) {
                 >
               </button>
               <span class="row-actions">
+                <button
+                  type="button"
+                  class="row-action"
+                  title="Preguntar"
+                  :aria-label="`Preguntar sobre ${sessionLabel(row)}`"
+                  @click="emit('consult', 'conversation', row.id)"
+                >
+                  💬
+                </button>
                 <button
                   class="row-action"
                   :class="{ active: assigningID === row.id }"
@@ -730,6 +761,32 @@ function isOpen(row: SessionRow) {
     border-color 0.08s ease,
     background 0.08s ease,
     color 0.08s ease;
+}
+.topic-badge-group {
+  display: inline-flex;
+  min-width: 0;
+}
+.topic-badge-group > button {
+  border-radius: 999px 0 0 999px;
+}
+.topic-badge-menu {
+  position: relative;
+}
+.topic-badge-menu summary {
+  list-style: none;
+  border-left: 0;
+  border-radius: 0 999px 999px 0;
+  cursor: pointer;
+}
+.topic-badge-menu summary::-webkit-details-marker {
+  display: none;
+}
+.topic-badge-menu-action {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 3;
+  background: #171c22;
 }
 .topic-badge:hover {
   color: #dfe2e6;
