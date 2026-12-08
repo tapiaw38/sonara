@@ -15,8 +15,10 @@ func TestTopicContextBudgetAndChronology(t *testing.T) {
 		if err := s.SaveSession(id, "interview", "es"); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AppendMessage(id, "user", strings.Repeat(id, 20)); err != nil {
-			t.Fatal(err)
+		for range 3 {
+			if err := s.AppendMessage(id, "user", strings.Repeat(id, 100)); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := s.SetSessionTopics(id, []string{topic.ID}); err != nil {
 			t.Fatal(err)
@@ -25,13 +27,21 @@ func TestTopicContextBudgetAndChronology(t *testing.T) {
 	if _, err := s.db.Exec("UPDATE sessions SET started_at='2020-01-01T00:00:00Z' WHERE id='old'"); err != nil {
 		t.Fatal(err)
 	}
-	complete, err := s.ConversationReader().GetTopicContext(topic.ID, 1000)
-	if err != nil || len(complete.Conversations) != 2 || len(complete.Omitted) != 0 || complete.Conversations[0].ID != "old" {
+	complete, err := s.ConversationReader().GetTopicContext(topic.ID, 10000)
+	if err != nil || len(complete.Conversations) != 2 || len(complete.Omitted) != 0 || len(complete.Partial) != 0 || complete.Conversations[0].ID != "old" {
 		t.Fatalf("complete: %+v %v", complete, err)
 	}
-	short, err := s.ConversationReader().GetTopicContext(topic.ID, 10)
-	if err != nil || len(short.Omitted) == 0 {
-		t.Fatalf("short: %+v %v", short, err)
+	// The budget is what the client receives, so the serialized context must
+	// stay within it, and a cut conversation is partial, not omitted too.
+	short, err := s.ConversationReader().GetTopicContext(topic.ID, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := jsonRunes(short); size > 1000 {
+		t.Fatalf("context is %d characters, over its 1000 budget", size)
+	}
+	if len(short.Partial) != 1 || short.Partial[0].ID != "old" || len(short.Omitted) != 1 || short.Omitted[0].ID != "new" {
+		t.Fatalf("short: partial %+v omitted %+v", short.Partial, short.Omitted)
 	}
 }
 
@@ -71,28 +81,34 @@ func TestConversationMeetingTurnsAndPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, seg := range []TranscriptSegment{
-		{Track: TrackOutput, SpeakerKey: "person", Status: SegmentOK, Text: strings.Repeat("a", 6)},
+		{Track: TrackOutput, SpeakerKey: "person", Status: SegmentOK, Text: strings.Repeat("a", 600)},
 		{Track: TrackOutput, Status: SegmentEcho, Text: "echo"},
 		{Track: TrackOutput, Status: SegmentGap, Text: "hidden"},
-		{Track: TrackMicrophone, Status: SegmentOK, Text: strings.Repeat("b", 6)},
+		{Track: TrackMicrophone, Status: SegmentOK, Text: strings.Repeat("b", 600)},
 	} {
 		if _, err := s.InsertSegment("meeting", seg); err != nil {
 			t.Fatal(err)
 		}
 	}
 	reader := s.ConversationReader()
-	full, err := reader.GetConversation("meeting", 0, 100)
+	full, err := reader.GetConversation("meeting", 0, 5000)
 	if err != nil || len(full.Turns) != 3 || full.Turns[0].Speaker != "Ana" || full.Turns[1].Kind != "gap" || full.Turns[1].Text != "" {
 		t.Fatalf("turns: %+v %v", full, err)
 	}
 	offset := 0
 	var indexes []int
 	for {
-		page, err := reader.GetConversation("meeting", offset, 6)
+		page, err := reader.GetConversation("meeting", offset, 1000)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if size := jsonRunes(page); size > 1000 {
+			t.Fatalf("page at %d is %d characters, over its 1000 budget", offset, size)
+		}
 		for _, turn := range page.Turns {
+			if strings.HasSuffix(turn.Text, truncatedMark) {
+				t.Fatalf("turn %d was cut although it fits a page of its own", turn.Index)
+			}
 			indexes = append(indexes, turn.Index)
 		}
 		if page.NextOffset == nil {
@@ -102,5 +118,54 @@ func TestConversationMeetingTurnsAndPagination(t *testing.T) {
 	}
 	if len(indexes) != 3 || indexes[0] != 0 || indexes[1] != 1 || indexes[2] != 2 {
 		t.Fatalf("pagination: %v", indexes)
+	}
+}
+
+func TestConversationTurnLongerThanBudgetIsCut(t *testing.T) {
+	s := openTestStore(t)
+	if err := s.SaveSession("long", "interview", "es"); err != nil {
+		t.Fatal(err)
+	}
+	// Quotes and accents take more room once escaped than they look.
+	for _, text := range []string{strings.Repeat(`"á" `, 800), "después"} {
+		if err := s.AppendMessage("long", "assistant", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := s.ConversationReader().GetConversation("long", 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := jsonRunes(page); size > 1000 {
+		t.Fatalf("page is %d characters, over its 1000 budget", size)
+	}
+	if len(page.Turns) != 1 || !strings.HasSuffix(page.Turns[0].Text, truncatedMark) || page.NextOffset == nil || *page.NextOffset != 1 {
+		t.Fatalf("page: %+v", page)
+	}
+}
+
+func TestSearchTitlesAndUnicodeCase(t *testing.T) {
+	s := openTestStore(t)
+	for _, id := range []string{"named", "said"} {
+		if err := s.SaveSession(id, "interview", "es"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SaveTitle("named", "Identificación de tiendas"); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"hola", "la épica de pagos"} {
+		if err := s.AppendMessage("said", "user", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := s.ConversationReader()
+	results, err := reader.SearchConversations("IDENTIFICACIÓN", "", "", 10)
+	if err != nil || len(results) != 1 || results[0].ConversationID != "named" || results[0].Field != "title" || results[0].TurnIndex != nil {
+		t.Fatalf("title: %+v %v", results, err)
+	}
+	results, err = reader.SearchConversations("Épica", "", "", 10)
+	if err != nil || len(results) != 1 || results[0].Field != "text" || results[0].TurnIndex == nil || *results[0].TurnIndex != 1 || results[0].Speaker != "Yo" {
+		t.Fatalf("unicode: %+v %v", results, err)
 	}
 }

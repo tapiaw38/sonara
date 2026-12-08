@@ -110,19 +110,32 @@ type OmittedConversation struct {
 	ID     string `json:"id"`
 	Reason string `json:"reason"`
 }
+
+// PartialConversation is a conversation the topic context only had room for
+// part of; the rest is read with get_conversation from NextOffset.
+type PartialConversation struct {
+	ID         string `json:"id"`
+	NextOffset int    `json:"nextOffset"`
+}
+
 type TopicContext struct {
 	Topic         Topic                 `json:"topic"`
 	Conversations []Conversation        `json:"conversations"`
+	Partial       []PartialConversation `json:"partial"`
 	Omitted       []OmittedConversation `json:"omitted"`
 	MaxChars      int                   `json:"maxChars"`
 }
+
+// minConversationRoom is the least budget worth starting another conversation
+// with: below it only the header would fit.
+const minConversationRoom = 400
 
 func (r Reader) GetTopicContext(key string, maxChars int) (TopicContext, error) {
 	t, err := r.store.TopicByIDOrName(key)
 	if err != nil {
 		return TopicContext{}, err
 	}
-	ctx := TopicContext{Topic: t, Conversations: []Conversation{}, Omitted: []OmittedConversation{}, MaxChars: charLimit(maxChars)}
+	ctx := TopicContext{Topic: t, Conversations: []Conversation{}, Partial: []PartialConversation{}, Omitted: []OmittedConversation{}, MaxChars: charLimit(maxChars)}
 	rows, err := r.store.db.Query("SELECT s.id FROM sessions s JOIN topic_sessions ts ON ts.session_id=s.id WHERE ts.topic_id=? ORDER BY s.started_at,s.id", t.ID)
 	if err != nil {
 		return ctx, err
@@ -141,23 +154,24 @@ func (r Reader) GetTopicContext(key string, maxChars int) (TopicContext, error) 
 	if err != nil {
 		return ctx, err
 	}
-	remaining := ctx.MaxChars
+	// The budget is the size of the JSON the client receives, so the topic
+	// itself and every conversation's header count, not only what was said.
+	remaining := ctx.MaxChars - jsonRunes(ctx)
 	for _, id := range ids {
-		if remaining <= 0 {
-			ctx.Omitted = append(ctx.Omitted, OmittedConversation{ID: id, Reason: "sin presupuesto"})
+		if remaining < minConversationRoom {
+			ctx.Omitted = append(ctx.Omitted, OmittedConversation{ID: id, Reason: "sin presupuesto; leer con get_conversation"})
 			continue
 		}
-		c, err := r.GetConversation(id, 0, remaining)
+		c, err := r.conversationPage(id, 0, remaining)
 		if err != nil {
 			return ctx, err
 		}
-		for _, turn := range c.Turns {
-			remaining -= utf8.RuneCountInString(turn.Text)
-		}
+		// The partial entry itself takes room too.
+		remaining -= jsonRunes(c) + 1
 		ctx.Conversations = append(ctx.Conversations, c)
-		if c.Truncated {
-			ctx.Omitted = append(ctx.Omitted, OmittedConversation{ID: id, Reason: "incompleta; leer con get_conversation"})
-			remaining = 0
+		if c.Truncated && c.NextOffset != nil {
+			ctx.Partial = append(ctx.Partial, PartialConversation{ID: id, NextOffset: *c.NextOffset})
+			remaining -= 80
 		}
 	}
 	return ctx, nil
@@ -167,32 +181,42 @@ type SearchResult struct {
 	ConversationID string `json:"conversationId"`
 	Title          string `json:"title"`
 	StartedAt      string `json:"startedAt"`
-	TurnIndex      int    `json:"turnIndex"`
-	Speaker        string `json:"speaker"`
-	Snippet        string `json:"snippet"`
+	// Field is "title" when the title matched, "text" when something said did.
+	Field string `json:"field"`
+	// TurnIndex is the matching turn, as get_conversation numbers it; absent
+	// for a title match.
+	TurnIndex *int   `json:"turnIndex,omitempty"`
+	Speaker   string `json:"speaker,omitempty"`
+	Snippet   string `json:"snippet"`
 }
 
-func snippet(text, query string) string {
+func snippet(text, foldedQuery string) string {
 	runes := []rune(text)
-	needle := []rune(query)
+	needle := len([]rune(foldedQuery))
 	pos := 0
-	for i := 0; i+len(needle) <= len(runes); i++ {
-		if strings.EqualFold(string(runes[i:i+len(needle)]), query) {
+	for i := 0; i+needle <= len(runes); i++ {
+		if strings.ToLower(string(runes[i:i+needle])) == foldedQuery {
 			pos = i
 			break
 		}
 	}
-	start := pos - 60
-	if start < 0 {
-		start = 0
-	}
-	end := start + 160
-	if end > len(runes) {
-		end = len(runes)
-	}
+	start := max(pos-60, 0)
+	end := min(start+160, len(runes))
 	return string(runes[start:end])
 }
 
+func isASCII(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if text[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// SearchConversations matches titles and what was said, ignoring case in any
+// alphabet. SQLite's LIKE folds ASCII only, so it prefilters only ASCII
+// queries; the final match is always Go's Unicode fold.
 func (r Reader) SearchConversations(query, topic, mode string, limit int) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -212,76 +236,150 @@ func (r Reader) SearchConversations(query, topic, mode string, limit int) ([]Sea
 		}
 		topicID = t.ID
 	}
-	escaped := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(query)
-	pattern := "%" + escaped + "%"
-	// lower() in SQLite only handles ASCII; the final fold uses Go Unicode.
-	filter := ""
-	args := []any{mode, mode}
-	if topicID != "" {
-		filter = ` AND EXISTS(SELECT 1 FROM topic_sessions ts WHERE ts.session_id=s.id AND ts.topic_id=?)`
-		args = append(args, topicID)
+	folded := strings.ToLower(query)
+	like := "%"
+	if isASCII(query) {
+		like = "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(query) + "%"
 	}
-	querySQL := `SELECT s.id,s.title,s.started_at,s.mode,m.text FROM sessions s JOIN messages m ON m.session_id=s.id WHERE (?='' OR s.mode=?)` + filter + ` AND lower(m.text) LIKE lower(?) ESCAPE '\' UNION ALL SELECT s.id,s.title,s.started_at,s.mode,t.text FROM sessions s JOIN transcript_segments t ON t.session_id=s.id WHERE t.status='ok' AND (?='' OR s.mode=?)` + filter + ` AND lower(t.text) LIKE lower(?) ESCAPE '\'`
-	args = append(args, pattern, mode, mode)
+	// The topic clause only exists with a topic: a database from before
+	// topics has no topic_sessions table to name.
+	scope := ` (?='' OR s.mode=?)`
+	scopeArgs := []any{mode, mode}
 	if topicID != "" {
-		args = append(args, topicID)
+		scope += ` AND EXISTS(SELECT 1 FROM topic_sessions ts WHERE ts.session_id=s.id AND ts.topic_id=?)`
+		scopeArgs = append(scopeArgs, topicID)
 	}
-	args = append(args, pattern)
-	rows, err := r.store.db.Query(querySQL, args...)
+
+	results := []SearchResult{}
+	add := func(result SearchResult) bool {
+		results = append(results, result)
+		return len(results) >= limit
+	}
+
+	// Titles first: a conversation named after the topic is the best hit.
+	rows, err := r.store.db.Query(`SELECT s.id,s.title,s.started_at FROM sessions s WHERE`+scope+` AND s.title LIKE ? ESCAPE '\' ORDER BY s.started_at DESC`, append(scopeArgs, like)...)
 	if err != nil {
 		return nil, err
 	}
-	type hit struct{ id, title, at, mode, text string }
-	hits := []hit{}
+	type titleHit struct{ id, title, at string }
+	var titles []titleHit
 	for rows.Next() {
-		var h hit
-		if err = rows.Scan(&h.id, &h.title, &h.at, &h.mode, &h.text); err != nil {
+		var h titleHit
+		if err = rows.Scan(&h.id, &h.title, &h.at); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		hits = append(hits, h)
+		titles = append(titles, h)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return nil, err
 	}
-	results := []SearchResult{}
-	seen := make(map[string]bool)
-	for _, h := range hits {
-		c, err := r.GetConversation(h.id, 0, 200000)
-		if err != nil {
+	for _, h := range titles {
+		if strings.Contains(strings.ToLower(h.title), folded) && add(SearchResult{ConversationID: h.id, Title: h.title, StartedAt: h.at, Field: "title", Snippet: snippet(h.title, folded)}) {
+			return results, nil
+		}
+	}
+
+	// Then what was said. Turn numbers are computed the way get_conversation
+	// numbers them: every message, or every non-echo meeting block.
+	textSQL := `SELECT id,title,started_at,idx,speaker,track,speaker_key,text FROM (
+		SELECT s.id,s.title,s.started_at,ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY m.id)-1 AS idx,
+		       CASE m.role WHEN 'user' THEN 'Yo' ELSE 'Sonara' END AS speaker,'' AS track,'' AS speaker_key,m.text,
+		       1 AS ok,m.id AS seq
+		FROM sessions s JOIN messages m ON m.session_id=s.id WHERE` + scope + `
+		UNION ALL
+		SELECT s.id,s.title,s.started_at,ROW_NUMBER() OVER (PARTITION BY t.session_id ORDER BY t.start_ms,t.id)-1,
+		       '',t.track,t.speaker_key,t.text,t.status='ok',t.id
+		FROM sessions s JOIN transcript_segments t ON t.session_id=s.id WHERE t.status!='echo' AND` + scope + `
+	) WHERE ok AND text LIKE ? ESCAPE '\' ORDER BY started_at DESC,id,idx`
+	args := append(append(append([]any{}, scopeArgs...), scopeArgs...), like)
+	rows, err = r.store.db.Query(textSQL, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[string]map[string]string{}
+	for rows.Next() {
+		var h SearchResult
+		var idx int
+		var track, speakerKey, text string
+		if err = rows.Scan(&h.ConversationID, &h.Title, &h.StartedAt, &idx, &h.Speaker, &track, &speakerKey, &text); err != nil {
 			return nil, err
 		}
-		for _, turn := range c.Turns {
-			key := fmt.Sprintf("%s:%d", h.id, turn.Index)
-			if !seen[key] && turn.Kind != "gap" && turn.Text == h.text && strings.Contains(strings.ToLower(turn.Text), strings.ToLower(query)) {
-				seen[key] = true
-				results = append(results, SearchResult{ConversationID: h.id, Title: h.title, StartedAt: h.at, TurnIndex: turn.Index, Speaker: turn.Speaker, Snippet: snippet(turn.Text, query)})
-				break
-			}
+		if !strings.Contains(strings.ToLower(text), folded) {
+			continue
 		}
-		if len(results) >= limit {
+		if track != "" {
+			if names[h.ConversationID] == nil {
+				if names[h.ConversationID], err = r.store.SpeakerNames(h.ConversationID); err != nil {
+					return nil, err
+				}
+			}
+			h.Speaker = names[h.ConversationID][SpeakerDisplayKey(track, speakerKey)]
+		}
+		h.Field = "text"
+		h.TurnIndex = &idx
+		h.Snippet = snippet(text, folded)
+		if add(h) {
 			break
 		}
 	}
-	return results, nil
+	return results, rows.Err()
 }
 
+// charLimit bounds a response budget. Below the minimum a page would hold
+// little more than its own header.
 func charLimit(n int) int {
 	if n <= 0 {
 		return 40000
 	}
-	if n > 200000 {
-		return 200000
-	}
-	return n
+	return min(max(n, 1000), 200000)
 }
+
+// jsonRunes is how many characters value takes once serialized, which is what
+// the budget measures: field names, speaker, time and escaping included.
+func jsonRunes(value any) int {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return 0
+	}
+	return utf8.RuneCount(raw)
+}
+
+const truncatedMark = "… [truncado]"
+
+// fitTurn shortens turn's text so the serialized turn takes at most room
+// characters. Escaping makes the text's length a poor guide, so the cut is
+// found by bisection on the serialized size.
+func fitTurn(turn Turn, room int) Turn {
+	runes := []rune(turn.Text)
+	low, high := 0, len(runes)
+	for low < high {
+		mid := (low + high + 1) / 2
+		turn.Text = string(runes[:mid]) + truncatedMark
+		if jsonRunes(turn) <= room {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	turn.Text = string(runes[:low]) + truncatedMark
+	return turn
+}
+
 func (r Reader) GetConversation(id string, offset, maxChars int) (Conversation, error) {
+	return r.conversationPage(id, offset, charLimit(maxChars))
+}
+
+// conversationPage fills exactly budget characters; GetConversation bounds it,
+// the topic context passes whatever room it has left.
+func (r Reader) conversationPage(id string, offset, budget int) (Conversation, error) {
 	s := r.store
 	var c Conversation
 	c.ID = id
-	c.MaxChars = charLimit(maxChars)
+	c.MaxChars = budget
 	c.Turns = []Turn{}
 	var profileJSON string
 	if err := s.db.QueryRow("SELECT title,mode,started_at,session_profile FROM sessions WHERE id=?", id).Scan(&c.Title, &c.Mode, &c.StartedAt, &profileJSON); err != nil {
@@ -346,29 +444,35 @@ func (r Reader) GetConversation(id string, offset, maxChars int) (Conversation, 
 	if offset > len(turns) {
 		offset = len(turns)
 	}
-	used := 0
+	// The header is counted as if the page were cut, since it may be.
+	header := c
+	next := len(turns)
+	header.NextOffset = &next
+	header.Truncated = true
+	used := jsonRunes(header)
 	for i := offset; i < len(turns); i++ {
 		turn := turns[i]
-		size := utf8.RuneCountInString(turn.Text)
-		if used+size > c.MaxChars && len(c.Turns) > 0 {
-			next := i
-			c.NextOffset = &next
+		size := jsonRunes(turn) + 1
+		if used+size > c.MaxChars {
+			if len(c.Turns) > 0 {
+				next := i
+				c.NextOffset = &next
+				c.Truncated = true
+				break
+			}
+			// A single turn longer than the whole budget: cut its text so
+			// the page still moves forward.
+			turn = fitTurn(turn, c.MaxChars-used-1)
+			c.Turns = append(c.Turns, turn)
 			c.Truncated = true
+			if i+1 < len(turns) {
+				next := i + 1
+				c.NextOffset = &next
+			}
 			break
-		}
-		if size > c.MaxChars-used {
-			runes := []rune(turn.Text)
-			turn.Text = string(runes[:c.MaxChars-used]) + "… [truncado]"
-			turn.Kind = strings.TrimSpace(turn.Kind)
-			c.Truncated = true
 		}
 		c.Turns = append(c.Turns, turn)
 		used += size
-		if c.Truncated && i+1 < len(turns) {
-			next := i + 1
-			c.NextOffset = &next
-			break
-		}
 	}
 	return c, nil
 }

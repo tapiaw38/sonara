@@ -49,7 +49,7 @@ func New(access Access) *mcp.Server {
 		topics, err := access.Reader.Topics()
 		return nil, topicsOutput{Topics: topics}, err
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "list_conversations", Description: "Listar conversaciones guardadas con filtros", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, conversationsOutput, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "list_conversations", Description: "Listar conversaciones guardadas, de la más nueva a la más vieja, filtrando por tema, modo y fechas (since/until en RFC3339).", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, conversationsOutput, error) {
 		if access.Err != nil {
 			return nil, conversationsOutput{}, access.Err
 		}
@@ -61,14 +61,14 @@ func New(access Access) *mcp.Server {
 		items, err := access.Reader.ListConversations(storage.ConversationFilter{Topic: in.Topic, Mode: in.Mode, Since: in.Since, Until: in.Until, Limit: in.Limit})
 		return nil, conversationsOutput{Conversations: items}, err
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_conversation", Description: "Leer turnos paginados de una conversación", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in conversationInput) (*mcp.CallToolResult, storage.Conversation, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "get_conversation", Description: "Leer una conversación por turnos. maxChars (1000–200000, por defecto 40000) es el tamaño máximo de la respuesta completa; si no entra, truncated=true y se sigue desde nextOffset.", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in conversationInput) (*mcp.CallToolResult, storage.Conversation, error) {
 		if access.Err != nil {
 			return nil, storage.Conversation{}, access.Err
 		}
 		c, err := access.Reader.GetConversation(in.ID, in.Offset, in.MaxChars)
 		return nil, c, err
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "search_conversations", Description: "Buscar texto en conversaciones", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in searchInput) (*mcp.CallToolResult, searchOutput, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "search_conversations", Description: "Buscar texto sin distinguir mayúsculas (también con tildes y ñ) en los títulos (field=title) y en lo dicho (field=text, con turnIndex para get_conversation). Filtros opcionales por tema y modo.", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in searchInput) (*mcp.CallToolResult, searchOutput, error) {
 		if access.Err != nil {
 			return nil, searchOutput{}, access.Err
 		}
@@ -80,7 +80,7 @@ func New(access Access) *mcp.Server {
 		items, err := access.Reader.SearchConversations(in.Query, in.Topic, in.Mode, in.Limit)
 		return nil, searchOutput{Results: items}, err
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_topic_context", Description: "Leer el contexto de un tema con presupuesto", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "get_topic_context", Description: "Descripción del tema y sus conversaciones en orden cronológico, en una sola respuesta de como máximo maxChars caracteres. partial lista las que quedaron cortadas (seguir con get_conversation desde nextOffset) y omitted las que no entraron.", Annotations: readonly}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {
 		Topic    string `json:"topic"`
 		MaxChars int    `json:"maxChars,omitempty"`
 	}) (*mcp.CallToolResult, storage.TopicContext, error) {
