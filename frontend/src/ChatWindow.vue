@@ -12,7 +12,7 @@ import {
   Stop,
 } from '../wailsjs/go/chatwin/App'
 import type { chatwin, storage } from '../wailsjs/go/models'
-import { EventsOn } from '../wailsjs/runtime/runtime'
+import { EventsOn, Quit } from '../wailsjs/runtime/runtime'
 
 interface Query {
   name: string
@@ -194,9 +194,22 @@ function markdown(text: string) {
   <main class="shell consultation" aria-label="Consulta de conversaciones">
     <header class="topbar consultation-heading">
       <span class="brand"><img class="brand-mark" src="/sonara-logo.png" alt="" /> CONSULTA</span>
-      <button type="button" class="ghost-button" :disabled="!state" @click="action(NewChat)">
-        Nuevo chat
-      </button>
+      <span class="consultation-actions">
+        <button type="button" class="ghost-button" :disabled="!state" @click="action(NewChat)">
+          Nuevo chat
+        </button>
+        <!-- The window manager may draw no title bar, so the window closes itself.
+             Only this process ends; the main window keeps running. -->
+        <button
+          type="button"
+          class="dialog-close"
+          aria-label="Cerrar consulta"
+          title="Cerrar consulta"
+          @click="Quit()"
+        >
+          ×
+        </button>
+      </span>
     </header>
     <section class="settings-section consultation-options" aria-label="Opciones de consulta">
       <label>
@@ -341,6 +354,11 @@ function markdown(text: string) {
   flex: none;
   justify-content: space-between;
   padding: 0 16px;
+}
+.consultation-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 .consultation-options {
   display: flex;
