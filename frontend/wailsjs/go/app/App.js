@@ -26,8 +26,16 @@ export function ClaimWindowFocus() {
   return window['go']['app']['App']['ClaimWindowFocus']();
 }
 
+export function CreateTopic(arg1, arg2) {
+  return window['go']['app']['App']['CreateTopic'](arg1, arg2);
+}
+
 export function DeleteSession(arg1) {
   return window['go']['app']['App']['DeleteSession'](arg1);
+}
+
+export function DeleteTopic(arg1) {
+  return window['go']['app']['App']['DeleteTopic'](arg1);
 }
 
 export function DeleteVoiceSample() {
@@ -82,6 +90,10 @@ export function ListeningStatus() {
   return window['go']['app']['App']['ListeningStatus']();
 }
 
+export function MCPConnection() {
+  return window['go']['app']['App']['MCPConnection']();
+}
+
 export function MeetingPeople() {
   return window['go']['app']['App']['MeetingPeople']();
 }
@@ -126,6 +138,10 @@ export function RenameMeetingSpeaker(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['RenameMeetingSpeaker'](arg1, arg2, arg3, arg4);
 }
 
+export function RenameSession(arg1, arg2) {
+  return window['go']['app']['App']['RenameSession'](arg1, arg2);
+}
+
 export function RetryMeetingSegments(arg1) {
   return window['go']['app']['App']['RetryMeetingSegments'](arg1);
 }
@@ -156,6 +172,10 @@ export function SendPendingSegment() {
 
 export function Sessions() {
   return window['go']['app']['App']['Sessions']();
+}
+
+export function SessionsByTopic(arg1) {
+  return window['go']['app']['App']['SessionsByTopic'](arg1);
 }
 
 export function SetAssistantMode(arg1) {
@@ -218,6 +238,10 @@ export function SetPracticeVoiceSpeed(arg1) {
   return window['go']['app']['App']['SetPracticeVoiceSpeed'](arg1);
 }
 
+export function SetSessionTopics(arg1, arg2) {
+  return window['go']['app']['App']['SetSessionTopics'](arg1, arg2);
+}
+
 export function SetTextProvider(arg1) {
   return window['go']['app']['App']['SetTextProvider'](arg1);
 }
@@ -252,4 +276,12 @@ export function SuggestMeetingSpeakerNames(arg1) {
 
 export function ToggleAlwaysOnTop() {
   return window['go']['app']['App']['ToggleAlwaysOnTop']();
+}
+
+export function Topics() {
+  return window['go']['app']['App']['Topics']();
+}
+
+export function UpdateTopic(arg1, arg2, arg3) {
+  return window['go']['app']['App']['UpdateTopic'](arg1, arg2, arg3);
 }

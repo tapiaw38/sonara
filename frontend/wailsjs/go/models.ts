@@ -109,7 +109,7 @@ export namespace app {
 	        this.retractions = source["retractions"];
 	        this.liveMode = source["liveMode"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -127,6 +127,22 @@ export namespace app {
 		    }
 		    return a;
 		}
+	}
+	export class MCPConnectionInfo {
+	    executable: string;
+	    claudeCommand: string;
+	    mcpServersJSON: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPConnectionInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.executable = source["executable"];
+	        this.claudeCommand = source["claudeCommand"];
+	        this.mcpServersJSON = source["mcpServersJSON"];
+	    }
 	}
 	export class MeetingStatus {
 	    state: string;
@@ -226,15 +242,15 @@ export namespace app {
 }
 
 export namespace assistant {
-
+	
 	export class TranslationLine {
 	    original: string;
 	    translation: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new TranslationLine(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.original = source["original"];
@@ -311,6 +327,20 @@ export namespace storage {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
+	export class TopicRef {
+	    id: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TopicRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	    }
+	}
 	export class SessionSummary {
 	    id: string;
 	    startedAt: string;
@@ -319,6 +349,7 @@ export namespace storage {
 	    messages: number;
 	    preview: string;
 	    title: string;
+	    topics: TopicRef[];
 	
 	    static createFrom(source: any = {}) {
 	        return new SessionSummary(source);
@@ -333,7 +364,26 @@ export namespace storage {
 	        this.messages = source["messages"];
 	        this.preview = source["preview"];
 	        this.title = source["title"];
+	        this.topics = this.convertValues(source["topics"], TopicRef);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class OpenSessionResult {
 	    sessions: SessionSummary[];
@@ -371,18 +421,18 @@ export namespace storage {
 	    name: string;
 	    cost: usage.Projection;
 	    unpriced: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ProviderProjection(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.cost = this.convertValues(source["cost"], usage.Projection);
 	        this.unpriced = source["unpriced"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -424,6 +474,31 @@ export namespace storage {
 	    }
 	}
 	
+	
+	export class Topic {
+	    id: string;
+	    name: string;
+	    description: string;
+	    createdAt: string;
+	    updatedAt: string;
+	    conversations: number;
+	    lastActivity: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Topic(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.conversations = source["conversations"];
+	        this.lastActivity = source["lastActivity"];
+	    }
+	}
 	
 	export class TranscriptSegment {
 	    id: number;
@@ -474,11 +549,11 @@ export namespace storage {
 	    characters: number;
 	    usd: number;
 	    unpriced: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UsageTotals(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.calls = source["calls"];
@@ -494,17 +569,17 @@ export namespace storage {
 	export class UsageGroup {
 	    name: string;
 	    totals: UsageTotals;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UsageGroup(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.totals = this.convertValues(source["totals"], UsageTotals);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -529,11 +604,11 @@ export namespace storage {
 	    providers: UsageGroup[];
 	    functions: UsageGroup[];
 	    models: UsageGroup[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UsagePeriod(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -542,7 +617,7 @@ export namespace storage {
 	        this.functions = this.convertValues(source["functions"], UsageGroup);
 	        this.models = this.convertValues(source["models"], UsageGroup);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -573,11 +648,11 @@ export namespace storage {
 	    perMillionChars: number;
 	    source: string;
 	    durationBilling: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UsagePrice(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.provider = source["provider"];
@@ -600,11 +675,11 @@ export namespace storage {
 	    monthHasData: boolean;
 	    total: usage.Projection;
 	    providers: ProviderProjection[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UsageProjection(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.observedDays = source["observedDays"];
@@ -614,7 +689,7 @@ export namespace storage {
 	        this.total = this.convertValues(source["total"], usage.Projection);
 	        this.providers = this.convertValues(source["providers"], ProviderProjection);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -638,11 +713,11 @@ export namespace storage {
 	    periods: UsagePeriod[];
 	    prices: UsagePrice[];
 	    catalogUpdated: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UsageReport(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.projection = this.convertValues(source["projection"], UsageProjection);
@@ -650,7 +725,7 @@ export namespace storage {
 	        this.prices = this.convertValues(source["prices"], UsagePrice);
 	        this.catalogUpdated = source["catalogUpdated"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -673,16 +748,16 @@ export namespace storage {
 }
 
 export namespace usage {
-
+	
 	export class Projection {
 	    weekUSD: number;
 	    thirtyDayUSD: number;
 	    monthPaceUSD: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Projection(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.weekUSD = source["weekUSD"];

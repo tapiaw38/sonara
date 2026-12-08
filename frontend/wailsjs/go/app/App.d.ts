@@ -16,7 +16,11 @@ export function CaptureScreen():Promise<app.CaptureStatus>;
 
 export function ClaimWindowFocus():Promise<void>;
 
+export function CreateTopic(arg1:string,arg2:string):Promise<storage.Topic>;
+
 export function DeleteSession(arg1:string):Promise<Array<storage.SessionSummary>>;
+
+export function DeleteTopic(arg1:string):Promise<number>;
 
 export function DeleteVoiceSample():Promise<void>;
 
@@ -44,6 +48,8 @@ export function LastCapture():Promise<app.CaptureStatus>;
 
 export function ListeningStatus():Promise<app.ListeningState>;
 
+export function MCPConnection():Promise<app.MCPConnectionInfo>;
+
 export function MeetingPeople():Promise<number>;
 
 export function MeetingProvider():Promise<string>;
@@ -66,6 +72,8 @@ export function RecordVoiceSample():Promise<void>;
 
 export function RenameMeetingSpeaker(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Record<string, string>>;
 
+export function RenameSession(arg1:string,arg2:string):Promise<void>;
+
 export function RetryMeetingSegments(arg1:string):Promise<number>;
 
 export function SaveAPIUsagePrices(arg1:Array<storage.UsagePrice>):Promise<void>;
@@ -81,6 +89,8 @@ export function SendMessage(arg1:string):Promise<app.AnalysisResult>;
 export function SendPendingSegment():Promise<boolean>;
 
 export function Sessions():Promise<Array<storage.SessionSummary>>;
+
+export function SessionsByTopic(arg1:string):Promise<Array<storage.SessionSummary>>;
 
 export function SetAssistantMode(arg1:string):Promise<string>;
 
@@ -112,6 +122,8 @@ export function SetPracticeVoiceProvider(arg1:string):Promise<void>;
 
 export function SetPracticeVoiceSpeed(arg1:number):Promise<void>;
 
+export function SetSessionTopics(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function SetTextProvider(arg1:string):Promise<void>;
 
 export function SetVisionProvider(arg1:string):Promise<void>;
@@ -129,3 +141,7 @@ export function StopPractice():Promise<void>;
 export function SuggestMeetingSpeakerNames(arg1:string):Promise<Record<string, string>>;
 
 export function ToggleAlwaysOnTop():Promise<boolean>;
+
+export function Topics():Promise<Array<storage.Topic>>;
+
+export function UpdateTopic(arg1:string,arg2:string,arg3:string):Promise<storage.Topic>;
