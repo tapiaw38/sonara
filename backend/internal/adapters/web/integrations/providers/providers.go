@@ -26,6 +26,11 @@ type Provider interface {
 	Transcribe(context.Context, []byte, string, string) (domain.Transcript, error)
 }
 
+// ToolChatter is the optional streaming chat interface for consultation.
+type ToolChatter interface {
+	ChatWithTools(context.Context, []domain.ChatMessage, []domain.ToolSpec, func(string)) (domain.ChatMessage, error)
+}
+
 // configured is implemented by a provider that can report whether it has
 // what it needs (a key, an endpoint, …), so Get can fail with "not
 // configured" instead of a cryptic error from the HTTP call itself.

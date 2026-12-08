@@ -21,6 +21,7 @@ import (
 )
 
 type Gateway interface {
+	ChatWithTools(context.Context, []domain.ChatMessage, []domain.ToolSpec, func(string)) (domain.ChatMessage, error)
 	SetAPIKey(string)
 	Respond(context.Context, domain.Request, string, string) (string, error)
 	RespondStream(context.Context, domain.Request, string, string, func(string)) (string, error)
