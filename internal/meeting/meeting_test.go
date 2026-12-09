@@ -113,3 +113,41 @@ func TestFormatTranscript(t *testing.T) {
 		t.Errorf("export mismatch:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Streaming only transcribes a block once it is committed, so it cuts sooner:
+// a pause after 1.5s, and never more than 4s of continuous speech.
+func TestBlockCutterStreamingCutsSooner(t *testing.T) {
+	cutter := NewBlockCutter(storage.TrackMicrophone, nil)
+	cutter.ForStreaming()
+	cutter.ambient.Observe(0)
+	var blocks []Block
+	// 2s of speech, then a pause: cut after 0.3s of quiet, at 2.3s.
+	for i := 0; i < 30; i++ {
+		amp := int16(8000)
+		if i >= 20 {
+			amp = 0
+		}
+		if block, ok := cutter.Add(tone(amp), int64(i)*FrameMS); ok {
+			blocks = append(blocks, block)
+		}
+	}
+	if len(blocks) != 1 || blocks[0].EndMS != 23*FrameMS {
+		t.Fatalf("pause cut: %+v", blocks)
+	}
+	cutter = NewBlockCutter(storage.TrackOutput, nil)
+	cutter.ForStreaming()
+	cutter.ambient.Observe(0)
+	cuts, total := 0, 0
+	for i := 0; i < 200; i++ {
+		if block, ok := cutter.Add(tone(8000), int64(i)*FrameMS); ok {
+			cuts++
+			total += len(block.PCM) / audio.FrameBytes
+			if block.EndMS-block.StartMS != 40*FrameMS {
+				t.Fatalf("continuous speech block of %dms, want 4000", block.EndMS-block.StartMS)
+			}
+		}
+	}
+	if cuts != 5 || total != 200 {
+		t.Errorf("continuous speech: %d cuts, %d frames; want 5 and 200", cuts, total)
+	}
+}

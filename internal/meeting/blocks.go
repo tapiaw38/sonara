@@ -20,6 +20,20 @@ const (
 	quietCutFrames  = 4
 )
 
+// cutLimits are the frame counts above, as one set.
+type cutLimits struct{ min, soft, hard, quiet int }
+
+var (
+	uploadLimits = cutLimits{minBlockFrames, softBlockFrames, hardBlockFrames, quietCutFrames}
+	// streamLimits cut sooner. Streaming transcription only starts on a
+	// block once it is committed, so the block's length is the wait before
+	// any text shows up; with the audio already on the server, a shorter
+	// block costs nothing extra (billing is per audio, not per block).
+	// Pause cuts from 1.5s (0.3s of quiet), any quiet frame from 2.5s, and
+	// always at 4s.
+	streamLimits = cutLimits{min: 15, soft: 25, hard: 40, quiet: 3}
+)
+
 // Block is a stretch of one track, cut at a pause, ready to transcribe.
 type Block struct {
 	Track   string
@@ -46,6 +60,7 @@ type BlockCutter struct {
 	recent []float64
 	// speech is the voice detector (nil: loudness only, as in tests).
 	speech func([]byte) bool
+	limits cutLimits
 }
 
 const cutterSeedFrames = 20
@@ -57,8 +72,11 @@ const minVoicedFrames = 5
 // NewBlockCutter cuts one track. speech is the voice detector; nil counts
 // every loud frame as voice (tests).
 func NewBlockCutter(track string, speech func([]byte) bool) *BlockCutter {
-	return &BlockCutter{track: track, speech: speech}
+	return &BlockCutter{track: track, speech: speech, limits: uploadLimits}
 }
+
+// ForStreaming switches to the shorter blocks streaming can afford.
+func (c *BlockCutter) ForStreaming() { c.limits = streamLimits }
 
 func (c *BlockCutter) threshold(level float64) float64 {
 	if c.ambient.Empty() {
@@ -91,9 +109,10 @@ func (c *BlockCutter) Add(frame []byte, frameStartMS int64) (Block, bool) {
 	} else {
 		c.quiet++
 	}
-	cut := c.frames >= hardBlockFrames ||
-		(c.frames >= softBlockFrames && c.quiet >= 1) ||
-		(c.frames >= minBlockFrames && c.quiet >= quietCutFrames)
+	l := c.limits
+	cut := c.frames >= l.hard ||
+		(c.frames >= l.soft && c.quiet >= 1) ||
+		(c.frames >= l.min && c.quiet >= l.quiet)
 	if !cut {
 		return Block{}, false
 	}

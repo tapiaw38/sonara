@@ -451,6 +451,10 @@ func (a *App) captureTrack(ctx context.Context, run *meetingRun, track, target s
 	}
 	cutter := meeting.NewBlockCutter(track, audio.NewSpeechDetector())
 	stream := a.openMeetingStream(run, track)
+	if stream != nil {
+		// Text only starts once a block is committed: shorter blocks, sooner text.
+		cutter.ForStreaming()
+	}
 	endBlock := func(block meeting.Block) {
 		if stream == nil || !stream.take(block) {
 			a.enqueueBlock(run, block)
