@@ -2,6 +2,7 @@ package meeting
 
 import (
 	"encoding/binary"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +112,44 @@ func TestFormatTranscript(t *testing.T) {
 		"[01:03:20–01:03:30] (sin transcribir: audio no capturado, Yo)\n"
 	if got != want {
 		t.Errorf("export mismatch:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestFormatMarkdown(t *testing.T) {
+	started := time.Date(2026, 11, 16, 10, 30, 0, 0, time.UTC)
+	got := FormatMarkdown(started, "es", []storage.TranscriptSegment{
+		{Track: storage.TrackMicrophone, StartMS: 12000, Text: "Buenos días.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 16000, Text: "Sí.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 3_725_000, EndMS: 3_745_000, Status: storage.SegmentFailed},
+	}, map[string]string{storage.TrackMicrophone: "Yo", storage.TrackOutput: "Ana"})
+	want := "# Reunión · 2026-11-16 10:30\n\n- **Idioma:** español\n\n## Transcripción\n\n" +
+		"**[00:00:12] Yo:** Buenos días.\n\n" +
+		"**[00:00:16] Ana:** Sí.\n\n" +
+		"_[01:02:05–01:02:25] Sin transcribir: falló la transcripción, Ana._\n\n"
+	if got != want {
+		t.Errorf("markdown mismatch:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestFormatMarkdownJoinsOneSpeakersLines(t *testing.T) {
+	started := time.Date(2026, 11, 16, 10, 30, 0, 0, time.UTC)
+	got := FormatMarkdown(started, "es", []storage.TranscriptSegment{
+		{Track: storage.TrackOutput, StartMS: 0, Text: "Primero.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 3000, Text: " Segundo. ", Status: storage.SegmentOK},
+		{Track: storage.TrackMicrophone, StartMS: 6000, Text: "Respuesta.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 9000, Text: "Tercero.", Status: storage.SegmentOK},
+	}, map[string]string{storage.TrackMicrophone: "Yo", storage.TrackOutput: "Ana"})
+	if !strings.Contains(got, "**[00:00:00] Ana:** Primero. Segundo.\n\n**[00:00:06] Yo:** Respuesta.\n\n**[00:00:09] Ana:** Tercero.\n\n") {
+		t.Errorf("one paragraph per turn expected:\n%s", got)
+	}
+	// A monologue breaks every minute.
+	long := FormatMarkdown(started, "es", []storage.TranscriptSegment{
+		{Track: storage.TrackOutput, StartMS: 0, Text: "A.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 30_000, Text: "B.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 61_000, Text: "C.", Status: storage.SegmentOK},
+	}, map[string]string{storage.TrackOutput: "Ana"})
+	if !strings.Contains(long, "**[00:00:00] Ana:** A. B.\n\n**[00:01:01] Ana:** C.\n\n") {
+		t.Errorf("a monologue must break every minute:\n%s", long)
 	}
 }
 

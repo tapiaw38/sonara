@@ -26,7 +26,7 @@ export function DeleteVoiceSample():Promise<void>;
 
 export function DiscardPendingSegment():Promise<boolean>;
 
-export function ExportMeetingTranscript(arg1:string):Promise<string>;
+export function ExportMeetingTranscript(arg1:string,arg2:string):Promise<string>;
 
 export function GetAPIUsage():Promise<storage.UsageReport>;
 

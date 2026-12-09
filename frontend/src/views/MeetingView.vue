@@ -382,13 +382,26 @@ async function stop() {
 // The sidebar's "Nueva transcripción" starts the same way as the button here.
 defineExpose({ start })
 
-async function exportTxt() {
-  if (!view.value) return
+// The summary at the end is written by the model, so exporting takes a few
+// seconds; the button says so meanwhile.
+const exportMenu = ref(false)
+const exporting = ref(false)
+// Closes when focus leaves the button and its options, i.e. a click elsewhere.
+function closeExportMenu(event: FocusEvent) {
+  const menu = event.currentTarget as HTMLElement
+  if (!menu.contains(event.relatedTarget as Node | null)) exportMenu.value = false
+}
+async function exportAs(format: 'txt' | 'md') {
+  exportMenu.value = false
+  if (!view.value || exporting.value) return
+  exporting.value = true
   try {
-    const path = await ExportMeetingTranscript(view.value.sessionId)
+    const path = await ExportMeetingTranscript(view.value.sessionId, format)
     message.value = path ? `Exportado en ${path}` : ''
   } catch (error) {
     message.value = String(error)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -707,7 +720,25 @@ watch(
           </template>
         </span>
         <div v-if="view?.segments.length" class="transcript-actions">
-          <button class="meeting-secondary" @click="exportTxt">Exportar .txt</button>
+          <span class="export-menu" @focusout="closeExportMenu" @keydown.esc="exportMenu = false">
+            <button
+              class="meeting-secondary"
+              :disabled="exporting"
+              :aria-expanded="exportMenu"
+              aria-haspopup="menu"
+              @click="exportMenu = !exportMenu"
+            >
+              {{ exporting ? 'Exportando…' : 'Exportar' }} <span aria-hidden="true">▾</span>
+            </button>
+            <span v-if="exportMenu" class="export-options" role="menu">
+              <button role="menuitem" @click="exportAs('txt')">
+                <strong>Texto</strong><small>.txt, para cualquier editor</small>
+              </button>
+              <button role="menuitem" @click="exportAs('md')">
+                <strong>Markdown</strong><small>.md, con títulos y hablantes en negrita</small>
+              </button>
+            </span>
+          </span>
         </div>
       </div>
       <div v-if="view && (view.segments.length || partialRows.length)" ref="list" class="segments">
@@ -952,6 +983,42 @@ watch(
   color: #a99dba;
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+.export-menu {
+  position: relative;
+}
+.export-options {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 250px;
+  padding: 5px;
+  display: grid;
+  gap: 2px;
+  border: 1px solid #353b42;
+  border-radius: 9px;
+  background: #13161b;
+  box-shadow: 0 16px 40px #000a;
+}
+.export-options button {
+  padding: 8px 10px;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border-radius: 6px;
+  background: transparent;
+}
+.export-options button:hover {
+  background: #1d2128;
+}
+.export-options strong {
+  color: #dfe2e6;
+  font-size: 11px;
+}
+.export-options small {
+  color: #818892;
+  font-size: 10px;
 }
 .meeting-transcript {
   min-height: 300px;
