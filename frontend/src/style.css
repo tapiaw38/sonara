@@ -2093,6 +2093,18 @@ button:focus-visible,
   position: relative;
 }
 
+/* Icon tabs: the same tab, an icon in place of the word. */
+.product-nav button {
+  display: inline-flex;
+  align-items: center;
+}
+.nav-icon {
+  flex: none;
+}
+.product-nav .nav-action:hover {
+  color: #9fe7cf;
+}
+
 /* Copilot tab with its mode menu. */
 .nav-copilot {
   position: relative;
@@ -2118,7 +2130,7 @@ button:focus-visible,
   box-shadow: 0 0 12px rgb(85 214 176 / 0.28);
 }
 .nav-mode {
-  margin-left: 6px;
+  margin-left: 7px;
   padding: 2px 7px;
   border-radius: 999px;
   color: #9fe7cf;

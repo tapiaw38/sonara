@@ -87,8 +87,28 @@ function toggleAudioSources() {
     </div>
     <nav class="product-nav" aria-label="Modo de trabajo">
       <div ref="modeMenuEl" class="nav-copilot" :class="{ active: view === 'copilot' }">
-        <button class="nav-copilot-main" @click="chooseMode(currentMode.id)">
-          Copiloto <span class="nav-mode">{{ currentMode.label }}</span>
+        <button
+          class="nav-copilot-main"
+          title="Copiloto"
+          aria-label="Copiloto"
+          @click="chooseMode(currentMode.id)"
+        >
+          <svg
+            class="nav-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z" />
+            <path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8L19 15Z" />
+          </svg>
+          <span class="nav-mode">{{ currentMode.label }}</span>
         </button>
         <button
           class="nav-copilot-toggle"
@@ -112,28 +132,42 @@ function toggleAudioSources() {
           </button>
         </div>
       </div>
-      <button :class="{ active: view === 'meeting' }" @click="emit('show-meeting')">
-        Transcribir
+      <button
+        :class="{ active: view === 'meeting' }"
+        title="Transcribir"
+        aria-label="Transcribir"
+        @click="emit('show-meeting')"
+      >
+        <svg
+          class="nav-icon"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14" />
+        </svg>
       </button>
       <button :class="{ active: view === 'practice' }" @click="emit('show-practice')">
         Práctica
       </button>
-    </nav>
-    <div class="meeting-state">
-      <span class="status-dot" :class="statusClass"></span>{{ statusLabel }}
-    </div>
-    <div class="overlay-controls">
-      <!-- An action, not a view: it opens its own window, so it sits with the
-           other tools instead of the view tabs. -->
+      <!-- An action, not a view: it opens its own window and never shows as
+           the active tab. -->
       <button
-        class="overlay-button"
-        title="Consultar conversaciones (abre otra ventana)"
+        class="nav-action"
+        title="Consultar conversaciones"
         aria-label="Consultar conversaciones"
         @click="emit('open-consultation')"
       >
         <svg
-          width="15"
-          height="15"
+          class="nav-icon"
+          width="16"
+          height="16"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -146,6 +180,11 @@ function toggleAudioSources() {
           <path d="M8.5 11h7M8.5 14.5h4" />
         </svg>
       </button>
+    </nav>
+    <div class="meeting-state">
+      <span class="status-dot" :class="statusClass"></span>{{ statusLabel }}
+    </div>
+    <div class="overlay-controls">
       <button
         class="overlay-button settings-button"
         title="Configuración"
