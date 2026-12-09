@@ -118,12 +118,34 @@ function toggleAudioSources() {
       <button :class="{ active: view === 'practice' }" @click="emit('show-practice')">
         Práctica
       </button>
-      <button type="button" @click="emit('open-consultation')">Consultar</button>
     </nav>
     <div class="meeting-state">
       <span class="status-dot" :class="statusClass"></span>{{ statusLabel }}
     </div>
     <div class="overlay-controls">
+      <!-- An action, not a view: it opens its own window, so it sits with the
+           other tools instead of the view tabs. -->
+      <button
+        class="overlay-button"
+        title="Consultar conversaciones (abre otra ventana)"
+        aria-label="Consultar conversaciones"
+        @click="emit('open-consultation')"
+      >
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
+          <path d="M8.5 11h7M8.5 14.5h4" />
+        </svg>
+      </button>
       <button
         class="overlay-button settings-button"
         title="Configuración"
