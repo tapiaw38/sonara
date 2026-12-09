@@ -227,3 +227,41 @@ func TestSearchMatchesEveryWordNotTheExactPhrase(t *testing.T) {
 		t.Fatalf("order and case: %+v %v", results, err)
 	}
 }
+
+// Searching without accents must find text with them and the other way
+// round: "reunion tecnica" missed the title "Reunión Tecnica 2", and the
+// consultation told the user that meeting did not exist.
+func TestSearchIgnoresAccents(t *testing.T) {
+	s := openTestStore(t)
+	if err := s.SaveSession("m", MeetingMode, "es"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveTitle("m", "Reunión Tecnica 2· 2026-12-08 12:13"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertSegment("m", TranscriptSegment{Track: TrackOutput, Status: SegmentOK, Text: "La replicación usa SLT de SAP"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSession("c", "interview", "es"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendMessage("c", "user", "el pinguino del año"); err != nil {
+		t.Fatal(err)
+	}
+	reader := s.ConversationReader()
+	for query, wantField := range map[string]string{
+		"reunion tecnica":   "title",
+		"REUNIÓN técnica 2": "title",
+		"replicacion":       "text",
+		"pingüino":          "text",
+	} {
+		results, err := reader.SearchConversations(query, "", "", 10)
+		if err != nil || len(results) != 1 || results[0].Field != wantField {
+			t.Errorf("%q: %+v %v", query, results, err)
+		}
+	}
+	// ñ is a letter of its own: "ano" must not find "año".
+	if results, _ := reader.SearchConversations("del ano", "", "", 10); len(results) != 0 {
+		t.Errorf("ano matched año: %+v", results)
+	}
+}

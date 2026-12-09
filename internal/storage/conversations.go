@@ -197,12 +197,35 @@ type SearchResult struct {
 	Snippet   string `json:"snippet"`
 }
 
+// accentFold drops accents and diaeresis so "reunion" finds "Reunión" and the
+// other way round. One rune for one rune, so positions in the folded text are
+// positions in the original. ñ stays itself: "año" and "ano" are different.
+var accentFold = map[rune]rune{
+	'á': 'a', 'à': 'a', 'â': 'a', 'ä': 'a', 'ã': 'a', 'å': 'a',
+	'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
+	'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
+	'ó': 'o', 'ò': 'o', 'ô': 'o', 'ö': 'o', 'õ': 'o',
+	'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u',
+	'ç': 'c',
+}
+
+// fold is what search compares: lowercase, without accents.
+func fold(text string) string {
+	return strings.Map(func(r rune) rune {
+		r = unicode.ToLower(r)
+		if plain, ok := accentFold[r]; ok {
+			return plain
+		}
+		return r
+	}, text)
+}
+
 func snippet(text, foldedQuery string) string {
 	runes := []rune(text)
 	needle := len([]rune(foldedQuery))
 	pos := 0
 	for i := 0; i+needle <= len(runes); i++ {
-		if strings.ToLower(string(runes[i:i+needle])) == foldedQuery {
+		if fold(string(runes[i:i+needle])) == foldedQuery {
 			pos = i
 			break
 		}
@@ -223,42 +246,50 @@ func searchTerms(folded string) []string {
 }
 
 func matchesAll(text string, terms []string) bool {
-	lower := strings.ToLower(text)
+	folded := fold(text)
 	for _, term := range terms {
-		if !strings.Contains(lower, term) {
+		if !strings.Contains(folded, term) {
 			return false
 		}
 	}
 	return true
 }
 
-// longestASCII is the word SQLite can prefilter on: LIKE folds only ASCII.
-func longestASCII(terms []string) string {
-	best := ""
+// likePattern prefilters on the longest word. SQLite's LIKE folds only ASCII
+// case and never accents, so every letter that may carry an accent in the
+// text (vowels, c, anything non-ASCII) becomes "_", any one character; the
+// exact match is then decided by matchesAll in Go.
+func likePattern(terms []string) string {
+	longest := ""
 	for _, term := range terms {
-		if isASCII(term) && len(term) > len(best) {
-			best = term
+		if utf8.RuneCountInString(term) > utf8.RuneCountInString(longest) {
+			longest = term
 		}
 	}
-	return best
+	var pattern strings.Builder
+	pattern.WriteByte('%')
+	for _, r := range longest {
+		switch {
+		case strings.ContainsRune("aeiouc", r) || r >= utf8.RuneSelf:
+			pattern.WriteByte('_')
+		case r == '%' || r == '_' || r == '\\':
+			pattern.WriteByte('\\')
+			pattern.WriteRune(r)
+		default:
+			pattern.WriteRune(r)
+		}
+	}
+	pattern.WriteByte('%')
+	return pattern.String()
 }
 
 // snippetTerm centres the snippet on the whole phrase when it appears, or on
 // the first word otherwise.
 func snippetTerm(text, folded string, terms []string) string {
-	if strings.Contains(strings.ToLower(text), folded) {
+	if strings.Contains(fold(text), folded) {
 		return folded
 	}
 	return terms[0]
-}
-
-func isASCII(text string) bool {
-	for i := 0; i < len(text); i++ {
-		if text[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
 }
 
 // SearchConversations matches titles and what was said, ignoring case in any
@@ -299,12 +330,9 @@ func (r Reader) searchConversations(query, topic, mode string, limit int, sessio
 	// words: "inventario de consignación" finds "inventarios de consignación".
 	// The exact phrase was too strict and the model took "no results" for
 	// "never discussed".
-	folded := strings.ToLower(query)
+	folded := fold(query)
 	terms := searchTerms(folded)
-	like := "%"
-	if longest := longestASCII(terms); longest != "" {
-		like = "%" + strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(longest) + "%"
-	}
+	like := likePattern(terms)
 	// The topic clause only exists with a topic: a database from before
 	// topics has no topic_sessions table to name.
 	scope := ` (?='' OR s.mode=?)`
