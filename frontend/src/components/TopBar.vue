@@ -153,8 +153,27 @@ function toggleAudioSources() {
           <path d="M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14" />
         </svg>
       </button>
-      <button :class="{ active: view === 'practice' }" @click="emit('show-practice')">
-        Práctica
+      <button
+        :class="{ active: view === 'practice' }"
+        title="Práctica"
+        aria-label="Práctica"
+        @click="emit('show-practice')"
+      >
+        <svg
+          class="nav-icon"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+        </svg>
       </button>
       <!-- An action, not a view: it opens its own window and never shows as
            the active tab. -->
