@@ -19,6 +19,7 @@ import {
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { usePanelResize } from '../composables/usePanelResize'
+import CaptureButton from '../components/CaptureButton.vue'
 
 type Segment = {
   id: number
@@ -497,17 +498,6 @@ watch(
     </div>
     <div class="meeting-controls" :class="{ 'setup-open': setupOpen }">
       <div class="meeting-toolbar">
-        <button
-          v-if="!recording && !processing"
-          class="record-button"
-          :disabled="!canStart"
-          @click="start"
-        >
-          <span>●</span>{{ busy ? 'Iniciando…' : 'Iniciar transcripción' }}
-        </button>
-        <button v-else class="record-button stop" :disabled="processing" @click="stop">
-          <span>■</span>{{ processing ? 'Procesando…' : 'Detener transcripción' }}
-        </button>
         <div class="capture-summary">
           <span :title="selectedMicLabel">{{ selectedMicLabel }}</span>
           <span>{{ audioLanguage === 'en' ? 'English' : 'Español' }}</span>
@@ -672,6 +662,16 @@ watch(
       :style="transcriptResize.style.value"
     >
       <div class="panel-heading transcript-heading">
+        <CaptureButton
+          :live="recording"
+          :busy="busy || processing"
+          :disabled="!recording && !canStart"
+          start-label="Iniciar transcripción"
+          stop-label="Detener transcripción"
+          :busy-label="processing ? 'Terminando de transcribir lo grabado…' : 'Iniciando…'"
+          :reason="selectedMicAvailable ? undefined : 'Elegí un micrófono en Ajustes para empezar'"
+          @toggle="recording ? stop() : start()"
+        />
         <span>Transcripción</span>
         <span
           class="live-label"

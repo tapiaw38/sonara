@@ -510,27 +510,6 @@ button:focus-visible,
   background: #9073d2;
   opacity: 0.7;
 }
-.listen-button {
-  margin: 0 16px 16px;
-  padding: 12px;
-  border-radius: 7px;
-  color: #17121f;
-  background: rgb(192 161 255 / var(--surface-opacity));
-  font-size: 11px;
-  font-weight: 700;
-}
-.listen-button:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-.listen-button.stop {
-  color: #f1d9e0;
-  background: rgb(99 61 77 / var(--surface-opacity));
-}
-.listen-button span {
-  margin-right: 8px;
-  font-size: 9px;
-}
 .empty-state {
   flex: 1;
   display: grid;
@@ -706,9 +685,6 @@ button:focus-visible,
   }
   .transcript-body {
     padding: 16px 13px;
-  }
-  .listen-button {
-    margin: 0 10px 10px;
   }
   .composer {
     margin: 0 8px 8px;
@@ -926,16 +902,6 @@ button:focus-visible,
     box-shadow: 0 0 0 4px rgb(176 142 255 / 0.17);
   }
 }
-.listen-row {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-  margin: 0 16px 16px;
-}
-.listen-row .listen-button {
-  flex: 1;
-  margin: 0;
-}
 .mode-toggle {
   padding: 0 14px;
   border: 1px solid rgb(73 61 104 / var(--surface-opacity));
@@ -984,9 +950,6 @@ button:focus-visible,
   font-size: 10px;
 }
 @media (max-width: 460px) {
-  .listen-row {
-    margin: 0 10px 10px;
-  }
   .pending-bar {
     margin: 0 10px 8px;
   }
@@ -1035,12 +998,6 @@ button:focus-visible,
 .pending-bar span {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.listen-row {
-  flex-wrap: wrap;
-}
-.listen-row .listen-button {
-  min-width: 0;
 }
 .audio-pulse span {
   animation: none;
@@ -1498,20 +1455,6 @@ button:focus-visible,
 }
 .ghost-button:hover {
   background: rgb(27 57 47 / var(--surface-opacity));
-}
-.listen-button {
-  color: #071711;
-  background: rgb(98 215 179 / var(--surface-opacity));
-}
-.listen-button:not(:disabled):hover {
-  background: rgb(118 230 196 / var(--surface-opacity));
-}
-.listen-button.stop {
-  color: #f5e1e5;
-  background: rgb(101 56 69 / var(--surface-opacity));
-}
-.listen-button.stop:not(:disabled):hover {
-  background: rgb(122 70 85 / var(--surface-opacity));
 }
 .mode-toggle {
   color: #a6e9d3;
@@ -2240,34 +2183,6 @@ button:focus-visible,
   font-size: 10px;
   align-self: center;
 }
-.record-button {
-  min-height: 32px;
-  padding: 6px 10px;
-  border-radius: 7px;
-  color: #071711;
-  background: rgb(98 215 179 / var(--surface-opacity));
-  font-size: 11px;
-  font-weight: 700;
-  transition: background 0.15s ease;
-}
-.record-button:not(:disabled):hover {
-  background: rgb(118 230 196 / var(--surface-opacity));
-}
-.record-button span {
-  margin-right: 8px;
-  font-size: 9px;
-}
-.record-button.stop {
-  color: #f5e1e5;
-  background: rgb(101 56 69 / var(--surface-opacity));
-}
-.record-button.stop:not(:disabled):hover {
-  background: rgb(122 70 85 / var(--surface-opacity));
-}
-.record-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .meeting-secondary {
   min-height: 30px;
   padding: 5px 8px;
@@ -2375,4 +2290,25 @@ button:focus-visible,
 }
 .heading-audio.active small {
   color: #9fe7cf;
+}
+
+/* Transcript panel heading: the shared start/stop button, then the title;
+   the rest sits at the right. Same order in Copiloto and Transcribir. */
+.transcript-panel .panel-heading {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.transcript-panel .heading-title {
+  margin-right: auto;
+}
+.transcript-panel .heading-audio,
+.transcript-panel .translations-switch,
+.transcript-panel .translations-switch.alone {
+  margin: 0;
+}
+.mode-toggle.heading-mode {
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-size: 9px;
 }

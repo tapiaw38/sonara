@@ -20,6 +20,7 @@ import type { Message, TranscriptEntry } from '../types'
 import TranscriptTurnText from '../components/TranscriptTurnText.vue'
 import { copyText } from '../clipboard'
 import TranslationsToggle from '../components/TranslationsToggle.vue'
+import CaptureButton from '../components/CaptureButton.vue'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
 const props = defineProps<{ assistantMode: string; perspective: string }>()
@@ -691,7 +692,15 @@ onBeforeUnmount(() => {
       :style="panelHeightStyle(transcriptPanelHeight)"
     >
       <div class="panel-heading">
-        <span>Transcripción</span>
+        <CaptureButton
+          :live="listening"
+          :busy="busy"
+          start-label="Comenzar escucha"
+          stop-label="Pausar escucha"
+          busy-label="Conectando…"
+          @toggle="toggleListening"
+        />
+        <span class="heading-title">Transcripción</span>
         <span
           v-if="listening"
           class="heading-audio"
@@ -710,6 +719,18 @@ onBeforeUnmount(() => {
           }}</small>
         </span>
         <TranslationsToggle v-model="collapseTranslations" :class="{ alone: !listening }" />
+        <button
+          class="mode-toggle heading-mode"
+          :class="{ manual: manualSend }"
+          :title="
+            manualSend
+              ? 'Manual: los fragmentos esperan tu confirmación'
+              : 'Auto: se envía solo al detectar silencio'
+          "
+          @click="toggleSendMode"
+        >
+          {{ manualSend ? 'Manual' : 'Auto' }}
+        </button>
         <span class="live-label" :class="statusClass"><i></i>{{ statusLabel }}</span>
       </div>
       <div ref="transcriptPanel" class="transcript-body" @scroll.passive="onTranscriptScroll">
@@ -740,30 +761,6 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="droppedSegments > 0" class="audio-warning" role="status">
         Audio perdido por cola llena: {{ droppedSegments }} fragmento(s). Revisá la transcripción.
-      </div>
-      <div class="listen-row">
-        <button
-          class="listen-button"
-          :class="{ stop: listening }"
-          :disabled="busy"
-          @click="toggleListening"
-        >
-          <span>{{ listening ? '■' : '●' }}</span>{{
-            busy ? 'Conectando…' : listening ? 'Pausar escucha' : 'Comenzar escucha'
-          }}
-        </button>
-        <button
-          class="mode-toggle"
-          :class="{ manual: manualSend }"
-          :title="
-            manualSend
-              ? 'Los fragmentos esperan tu confirmación'
-              : 'Se envía solo al detectar silencio'
-          "
-          @click="toggleSendMode"
-        >
-          {{ manualSend ? 'Manual' : 'Auto' }}
-        </button>
       </div>
       <div
         class="panel-resizer"
