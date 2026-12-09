@@ -495,6 +495,19 @@ watch(
         </h1>
         <p class="workspace-subtitle">Quién habla y qué dijo, línea por línea.</p>
       </div>
+      <div class="content-actions">
+        <CaptureButton
+          size="lg"
+          :live="recording"
+          :busy="busy || processing"
+          :disabled="!recording && !canStart"
+          start-label="Iniciar transcripción"
+          stop-label="Detener transcripción"
+          :busy-label="processing ? 'Terminando de transcribir lo grabado…' : 'Iniciando…'"
+          :reason="selectedMicAvailable ? undefined : 'Elegí un micrófono en Ajustes para empezar'"
+          @toggle="recording ? stop() : start()"
+        />
+      </div>
     </div>
     <div class="meeting-controls" :class="{ 'setup-open': setupOpen }">
       <div class="meeting-toolbar">
@@ -662,16 +675,6 @@ watch(
       :style="transcriptResize.style.value"
     >
       <div class="panel-heading transcript-heading">
-        <CaptureButton
-          :live="recording"
-          :busy="busy || processing"
-          :disabled="!recording && !canStart"
-          start-label="Iniciar transcripción"
-          stop-label="Detener transcripción"
-          :busy-label="processing ? 'Terminando de transcribir lo grabado…' : 'Iniciando…'"
-          :reason="selectedMicAvailable ? undefined : 'Elegí un micrófono en Ajustes para empezar'"
-          @toggle="recording ? stop() : start()"
-        />
         <span>Transcripción</span>
         <span
           class="live-label"

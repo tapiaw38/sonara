@@ -674,6 +674,15 @@ onBeforeUnmount(() => {
       ><button class="ghost-button" :class="{ scanning: analyzingCapture }" @click="captureScreen">
         {{ analyzingCapture ? '◌ Analizando' : '⌘ Capturar' }}
       </button>
+      <CaptureButton
+        size="lg"
+        :live="listening"
+        :busy="busy"
+        start-label="Comenzar escucha"
+        stop-label="Pausar escucha"
+        busy-label="Conectando…"
+        @toggle="toggleListening"
+      />
     </div>
   </div>
 
@@ -692,14 +701,6 @@ onBeforeUnmount(() => {
       :style="panelHeightStyle(transcriptPanelHeight)"
     >
       <div class="panel-heading">
-        <CaptureButton
-          :live="listening"
-          :busy="busy"
-          start-label="Comenzar escucha"
-          stop-label="Pausar escucha"
-          busy-label="Conectando…"
-          @toggle="toggleListening"
-        />
         <span class="heading-title">Transcripción</span>
         <span
           v-if="listening"

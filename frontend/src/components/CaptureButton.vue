@@ -11,6 +11,8 @@ const props = defineProps<{
   busyLabel?: string
   // Why it cannot start, shown as the tooltip while disabled.
   reason?: string
+  // lg matches the height of the view header's action buttons.
+  size?: 'md' | 'lg'
 }>()
 const emit = defineEmits<{ (event: 'toggle'): void }>()
 
@@ -25,7 +27,7 @@ function label() {
   <button
     type="button"
     class="capture-button"
-    :class="{ live, busy }"
+    :class="[{ live, busy }, size === 'lg' ? 'lg' : '']"
     :disabled="disabled || busy"
     :title="label()"
     :aria-label="label()"
@@ -69,6 +71,10 @@ function label() {
     background 0.15s ease,
     box-shadow 0.15s ease,
     transform 0.1s ease;
+}
+.capture-button.lg {
+  width: 36px;
+  height: 36px;
 }
 .capture-button:hover:not(:disabled) {
   background: #7fe0c4;
