@@ -104,6 +104,8 @@ export function SetAzureOpenAIConfig(arg1:string,arg2:string,arg3:string,arg4:st
 
 export function SetDeepSeekAPIKey(arg1:string):Promise<void>;
 
+export function SetDiarizationProvider(arg1:string):Promise<void>;
+
 export function SetGeminiAPIKey(arg1:string):Promise<void>;
 
 export function SetLiveTranscribeMode(arg1:string):Promise<void>;

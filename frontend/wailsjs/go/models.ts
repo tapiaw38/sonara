@@ -224,6 +224,7 @@ export namespace app {
 	    azure: boolean;
 	    azureTranscribe: boolean;
 	    gemini: boolean;
+	    localDiarization: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProviderStatus(source);
@@ -236,6 +237,7 @@ export namespace app {
 	        this.azure = source["azure"];
 	        this.azureTranscribe = source["azureTranscribe"];
 	        this.gemini = source["gemini"];
+	        this.localDiarization = source["localDiarization"];
 	    }
 	}
 	export class RequestedSession {
@@ -386,6 +388,7 @@ export namespace storage {
 	    liveTranscribe: string;
 	    meeting: string;
 	    liveMode: string;
+	    diarization: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new CapabilityProviders(source);
@@ -399,6 +402,7 @@ export namespace storage {
 	        this.liveTranscribe = source["liveTranscribe"];
 	        this.meeting = source["meeting"];
 	        this.liveMode = source["liveMode"];
+	        this.diarization = source["diarization"];
 	    }
 	}
 	export class SessionViewMessage {

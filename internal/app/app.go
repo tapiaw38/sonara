@@ -215,6 +215,7 @@ func (a *App) startup(ctx context.Context) {
 			if err := a.backend.SetMeetingProvider(chosen.MeetingProvider); err != nil {
 				logf("stored meeting provider rejected: %v", err)
 			}
+			a.diarizer.SetEngine(chosen.Diarization)
 			a.mu.Lock()
 			a.liveStreaming = chosen.LiveMode == liveModeStream
 			a.mu.Unlock()

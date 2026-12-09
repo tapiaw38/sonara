@@ -202,6 +202,10 @@ export function SetDeepSeekAPIKey(arg1) {
   return window['go']['app']['App']['SetDeepSeekAPIKey'](arg1);
 }
 
+export function SetDiarizationProvider(arg1) {
+  return window['go']['app']['App']['SetDiarizationProvider'](arg1);
+}
+
 export function SetGeminiAPIKey(arg1) {
   return window['go']['app']['App']['SetGeminiAPIKey'](arg1);
 }

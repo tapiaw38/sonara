@@ -10,6 +10,7 @@ import {
   SetLiveTranscribeMode,
   SetLiveTranscribeProvider,
   SetMeetingProvider,
+  SetDiarizationProvider,
   SetOpenAIAPIKey,
   SetTextProvider,
   SetPracticeVoiceProvider,
@@ -116,6 +117,7 @@ const ready = ref({
   azure: false,
   azureTranscribe: false,
   gemini: false,
+  localDiarization: false,
 })
 async function loadStatus() {
   try {
@@ -139,6 +141,7 @@ const providerText = ref('openai')
 const providerVision = ref('openai')
 const providerLiveTranscribe = ref('openai')
 const providerMeeting = ref('openai')
+const providerDiarization = ref('local')
 const providerVoice = ref('openai')
 const voiceSpeed = ref(1)
 const savingVoiceSpeed = ref(false)
@@ -169,6 +172,7 @@ async function loadProviders() {
     providerVision.value = providers.vision
     providerLiveTranscribe.value = providers.liveTranscribe
     providerMeeting.value = providers.meeting
+    providerDiarization.value = providers.diarization || 'local'
     providerVoice.value = providers.practiceVoice
     liveMode.value = providers.liveMode || 'batch'
     voiceSpeed.value = await GetPracticeVoiceSpeed()
@@ -274,7 +278,7 @@ async function refreshEndpoint() {
 }
 
 async function setProvider(
-  capability: 'text' | 'vision' | 'liveTranscribe' | 'meeting' | 'voice',
+  capability: 'text' | 'vision' | 'liveTranscribe' | 'meeting' | 'diarization' | 'voice',
   name: string,
 ) {
   providersMessage.value = ''
@@ -291,6 +295,9 @@ async function setProvider(
     } else if (capability === 'voice') {
       await SetPracticeVoiceProvider(name)
       await loadProviders()
+    } else if (capability === 'diarization') {
+      await SetDiarizationProvider(name)
+      providerDiarization.value = name
     } else {
       await SetMeetingProvider(name)
       providerMeeting.value = name
@@ -328,7 +335,7 @@ async function saveGeminiKey() {
     await loadStatus()
     geminiMessage.value = removing
       ? 'Clave quitada: las reuniones ya no separan participantes.'
-      : 'Clave guardada: al terminar una reunión se intenta separar a los participantes.'
+      : 'Clave guardada. Se usa sólo si elegís Gemini en Proveedores → Separación de participantes.'
   } catch (error) {
     geminiMessage.value = String(error || 'No se pudo guardar la clave')
   } finally {
@@ -431,6 +438,28 @@ onMounted(async () => {
           <option value="azure">Azure OpenAI{{ missing('azure', true) }}</option>
           <option value="local">Whisper local (gratis)</option>
         </select>
+        <label for="provider-diarization">Separación de participantes</label>
+        <select
+          id="provider-diarization"
+          :value="providerDiarization"
+          @change="setProvider('diarization', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="local">
+            Local, sherpa-onnx (gratis){{ ready.localDiarization ? '' : ' (no instalado)' }}
+          </option>
+          <option value="gemini">Gemini{{ ready.gemini ? '' : ' (falta la clave)' }}</option>
+          <option value="off">Desactivada</option>
+        </select>
+        <small v-if="providerDiarization === 'gemini'" class="provider-hint"
+          >Envía el audio de la reunión a Gemini cada 3 minutos y al terminar. En el nivel gratuito
+          el cupo es de 20 pedidos por día.</small
+        >
+        <small
+          v-else-if="providerDiarization === 'local' && !ready.localDiarization"
+          class="provider-hint"
+          >sherpa-onnx no está instalado: las reuniones se transcriben sin separar participantes.
+          Instalación en el README.</small
+        >
         <label for="provider-voice">Voz (Práctica)</label>
         <select
           id="provider-voice"
@@ -678,9 +707,10 @@ onMounted(async () => {
               spellcheck="false"
               placeholder="AI…"
             /><small
-              >Envía a Gemini el audio de la reunión para separar participantes. Si grabaste una
-              muestra de voz, también la envía para detectar tu eco. Sin clave, la separación usa
-              sherpa-onnx local. La integración sigue pendiente de prueba con una clave real.</small
+              >Sólo se usa si elegís Gemini en Uso → Proveedores → Separación de participantes:
+              entonces envía a Gemini el audio de la reunión para separar participantes y, si
+              grabaste una muestra de voz, también la envía para detectar tu eco. Guardar la clave
+              no lo activa por sí sola.</small
             >
             <div class="api-key-actions">
               <button type="submit" :disabled="savingApiKey || !geminiKey">

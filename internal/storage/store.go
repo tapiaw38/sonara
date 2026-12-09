@@ -285,6 +285,10 @@ type CapabilityProviders struct {
 	MeetingProvider string `json:"meeting"`
 	// LiveMode is how the copilot transcribes: "batch" (default) or "stream".
 	LiveMode string `json:"liveMode"`
+	// Diarization is who separates meeting participants: "local"
+	// (sherpa-onnx, default), "gemini" or "off". A stored Gemini key alone
+	// never turns Gemini on.
+	Diarization string `json:"diarization"`
 }
 
 func (s *Store) CapabilityProviders() (CapabilityProviders, error) {

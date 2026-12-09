@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	sonaraBackend "sonara/backend/client"
+	"sonara/internal/diarize"
 	"sonara/internal/storage"
 )
 
@@ -40,6 +41,7 @@ func defaultedProviders(p storage.CapabilityProviders) storage.CapabilityProvide
 	if p.LiveMode == "" {
 		p.LiveMode = liveModeBatch
 	}
+	p.Diarization = diarize.NormalizeEngine(p.Diarization)
 	return p
 }
 
@@ -137,6 +139,21 @@ func (a *App) SetMeetingProvider(name string) error {
 		logf("could not persist the meeting provider: %v", err)
 		return fmt.Errorf("el proveedor quedó activo pero no se pudo guardar: %w", err)
 	}
+	return nil
+}
+
+// SetDiarizationProvider chooses who separates meeting participants: the
+// local engine, Gemini, or nobody. It applies from the next separation pass.
+func (a *App) SetDiarizationProvider(name string) error {
+	if name != diarize.EngineLocal && name != diarize.EngineGemini && name != diarize.EngineOff {
+		return fmt.Errorf("separación de participantes inválida")
+	}
+	a.diarizer.SetEngine(name)
+	if err := a.updateCapabilityProviders(func(p *storage.CapabilityProviders) { p.Diarization = name }); err != nil {
+		logf("could not persist the diarization engine: %v", err)
+		return fmt.Errorf("la separación quedó activa pero no se pudo guardar: %w", err)
+	}
+	a.emitMeetingStatus()
 	return nil
 }
 

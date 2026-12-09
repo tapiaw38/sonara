@@ -99,6 +99,7 @@ func fakeGeminiRaw(t *testing.T, interactionStatus int, rawOutput string) *diari
 
 	d := diarize.NewService(diarize.NewGemini(srv.Client(), srv.URL))
 	d.SetAPIKey("test-key")
+	d.SetEngine(diarize.EngineGemini) // chosen in Settings, never implied by the key
 	return d
 }
 

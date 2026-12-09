@@ -326,6 +326,7 @@ func fakeGeminiRaw(t *testing.T, interactionStatus int, rawOutput string, proces
 
 	d := NewService(NewGemini(srv.Client(), srv.URL))
 	d.SetAPIKey("test-key")
+	d.SetEngine(EngineGemini) // chosen in Settings, never implied by the key
 	return d
 }
 
@@ -365,5 +366,28 @@ func TestGeminiRetriesOverload(t *testing.T) {
 	calls.Store(-10)
 	if _, err := g.interact(context.Background(), "k", geminiRequest{Model: "m"}, 0); err == nil || !strings.Contains(err.Error(), "high demand") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A stored Gemini key must not switch Gemini on: it was used silently and
+// spent a free-tier quota nobody knew was in use.
+func TestGeminiOnlyWhenChosen(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // no local sherpa-onnx
+	d := NewService(NewGemini(nil, GeminiBaseURL))
+	d.SetAPIKey("a-stored-key")
+	if d.Engine() != EngineLocal || d.UsesGemini() || d.Configured() {
+		t.Fatalf("key alone: engine=%s usesGemini=%v configured=%v", d.Engine(), d.UsesGemini(), d.Configured())
+	}
+	d.SetEngine(EngineGemini)
+	if !d.UsesGemini() || !d.Configured() || d.Period() != d.CloudPeriod {
+		t.Fatal("Gemini chosen with a key must run")
+	}
+	d.SetEngine(EngineOff)
+	if d.Configured() || d.UsesGemini() {
+		t.Fatal("off must not run any engine")
+	}
+	d.SetEngine("whatever")
+	if d.Engine() != EngineLocal {
+		t.Fatalf("unknown engine falls back to local, got %s", d.Engine())
 	}
 }

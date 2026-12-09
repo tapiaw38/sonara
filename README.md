@@ -11,8 +11,9 @@ Local-first desktop assistant for interviews and meetings, built with Wails
 - **Voice practice:** a mock interview with a spoken interviewer you can
   interrupt by tapping the orb or talking over it.
 - **Meeting transcription:** records your microphone and the meeting's audio
-  as separate tracks, separates the participants by voice (locally or with
-  Gemini) and names them from the conversation itself.
+  as separate tracks and separates the participants by voice, locally with
+  sherpa-onnx or with Gemini (chosen in Settings → Proveedores). Names come
+  only from the Google Meet extension, never guessed from what is said.
 - **Google Meet names:** an optional Chrome extension
   ([`extension/meet`](extension/meet/README.md)) tells Sonara who is speaking
   in Meet, so participants get their real names.
@@ -51,8 +52,10 @@ Transcription runs in the cloud by default; the local engines are optional.
 - **OpenAI API key** (set in the app, or `OPENAI_API_KEY`): transcription, live
   transcription, replies and voice. Required.
 - **DeepSeek key** (set in the app, or `DEEPSEEK_API_KEY`): optional, cheaper text replies.
-- **Gemini key** (set in the app): optional, cloud speaker separation for meetings (`GEMINI_MODEL`
-  picks the model).
+- **Gemini key** (set in the app): optional. Used only when Gemini is chosen under
+  Settings → Proveedores → Separación de participantes; saving the key does not turn it on
+  (`GEMINI_MODEL` picks the model). The free tier allows 20 requests a day, and a meeting
+  sends one per track every 3 minutes.
 - **Local Whisper** (provider "local"): [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
   built with its server, in `~/.local/share/whisper.cpp`:
   - binary `build/bin/whisper-server` (built here with CUDA, `-DGGML_CUDA=1`),
