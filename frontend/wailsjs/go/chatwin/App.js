@@ -37,3 +37,7 @@ export function SetProvider(arg1) {
 export function Stop() {
   return window['go']['chatwin']['App']['Stop']();
 }
+
+export function ToggleAlwaysOnTop() {
+  return window['go']['chatwin']['App']['ToggleAlwaysOnTop']();
+}

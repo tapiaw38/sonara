@@ -10,9 +10,10 @@ import {
   SetContext,
   SetProvider,
   Stop,
+  ToggleAlwaysOnTop,
 } from '../wailsjs/go/chatwin/App'
 import type { chatwin, storage } from '../wailsjs/go/models'
-import { EventsOn, Quit } from '../wailsjs/runtime/runtime'
+import { EventsOn, Quit, WindowSetAlwaysOnTop } from '../wailsjs/runtime/runtime'
 
 interface Query {
   name: string
@@ -39,6 +40,14 @@ const history = ref<HTMLElement>()
 const editor = ref<HTMLTextAreaElement>()
 const listeners: (() => void)[] = []
 const last = computed(() => turns.value.at(-1))
+// Same behaviour as the main window's "Siempre encima": the hint to the
+// window system, then the compositor (mango) for the real thing.
+const alwaysOnTop = ref(false)
+async function toggleAlwaysOnTop() {
+  const target = !alwaysOnTop.value
+  WindowSetAlwaysOnTop(target)
+  if (await ToggleAlwaysOnTop()) alwaysOnTop.value = target
+}
 const currentProvider = computed(() =>
   providers.value.find((p) => p.name === state.value?.provider),
 )
@@ -197,6 +206,17 @@ function markdown(text: string) {
       <span class="consultation-actions">
         <button type="button" class="ghost-button" :disabled="!state" @click="action(NewChat)">
           Nuevo chat
+        </button>
+        <button
+          type="button"
+          class="overlay-button"
+          :class="{ active: alwaysOnTop }"
+          :aria-pressed="alwaysOnTop"
+          aria-label="Siempre encima"
+          title="Siempre encima"
+          @click="toggleAlwaysOnTop"
+        >
+          ↥
         </button>
         <!-- The window manager may draw no title bar, so the window closes itself.
              Only this process ends; the main window keeps running. -->

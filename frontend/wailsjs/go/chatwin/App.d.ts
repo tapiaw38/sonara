@@ -20,3 +20,5 @@ export function SetContext(arg1:string,arg2:string):Promise<chatwin.State>;
 export function SetProvider(arg1:string):Promise<chatwin.State>;
 
 export function Stop():Promise<void>;
+
+export function ToggleAlwaysOnTop():Promise<boolean>;

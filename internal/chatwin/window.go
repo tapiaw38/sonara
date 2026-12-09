@@ -26,6 +26,7 @@ import (
 	"sonara/backend/usage"
 	"sonara/internal/convtools"
 	"sonara/internal/storage"
+	"sonara/internal/winctl"
 )
 
 type Provider struct {
@@ -61,6 +62,8 @@ type App struct {
 	history []backend.ChatMessage
 	active  *question
 	wg      sync.WaitGroup
+	// overlay keeps this window above the others, separately from the main one.
+	overlay winctl.Overlay
 	// parent is the main window's process: the consultation closes with it.
 	// 0 when launched by hand, which keeps the window independent.
 	parent atomic.Int64
@@ -341,6 +344,10 @@ func (a *App) reset() {
 		runtime.EventsEmit(a.ctx, "consult:reset", a.state)
 	}
 }
+
+// ToggleAlwaysOnTop keeps the consultation above other windows.
+func (a *App) ToggleAlwaysOnTop() bool { return a.overlay.Toggle() }
+
 func (a *App) NewChat() { a.mu.Lock(); defer a.mu.Unlock(); a.reset() }
 
 // Stop frees the window at once. The question's goroutine is cancelled and

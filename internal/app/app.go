@@ -14,6 +14,7 @@ import (
 	"sonara/internal/meetbridge"
 	"sonara/internal/pipewire"
 	"sonara/internal/storage"
+	"sonara/internal/winctl"
 )
 
 // App struct
@@ -66,8 +67,7 @@ type App struct {
 	audioLanguage         string
 	translation           string
 	translationLines      []sonaraBackend.TranslationLine
-	overlayMu             sync.Mutex // serialize compositor commands across toggles
-	floatedForOverlay     bool
+	overlay               winctl.Overlay // "always on top" through the compositor
 	// Meeting transcription state, independent of the copilot's listening.
 	meeting       *meetingRun
 	preferredMic  string
