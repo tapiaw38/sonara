@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { resumeCandidate } from './sessions'
 import {
   AIEndpoint,
   AudioSources,
@@ -275,9 +276,12 @@ const sessionMessage = ref('')
 async function refreshSessions() {
   const request = ++sessionsRequest
   try {
-    const [newTopics, newSessions] = await Promise.all([
+    // The whole list too while a topic filters the sidebar: what to offer to
+    // continue must not depend on the filter.
+    const [newTopics, newSessions, everything] = await Promise.all([
       Topics(),
       selectedTopic.value ? SessionsByTopic(selectedTopic.value) : Sessions(),
+      selectedTopic.value ? Sessions() : Promise.resolve(null),
     ])
     if (request !== sessionsRequest) return
     topics.value = newTopics
@@ -287,10 +291,43 @@ async function refreshSessions() {
     } else {
       sessions.value = newSessions
     }
+    allSessions.value = everything ?? sessions.value
     sessionMessage.value = sessions.value.length ? '' : 'Sin sesiones guardadas todavía.'
   } catch (error) {
     sessionMessage.value = String(error || 'No se pudo leer las sesiones guardadas.')
   }
+}
+
+// What each view offers to continue: never the session already in use, nor
+// the meeting being recorded.
+const allSessions = ref<SessionRow[]>([])
+const recentMeeting = computed(() =>
+  resumeCandidate(
+    allSessions.value,
+    'meeting',
+    meetingLive.value.state !== 'idle' ? [meetingLive.value.sessionId] : [],
+  ),
+)
+const recentCopilot = computed(() =>
+  resumeCandidate(allSessions.value, 'copilot', [currentSessionID.value]),
+)
+
+// Continue a saved session and pick it up at once: a meeting records more of
+// itself, a copilot session reopens and listens.
+async function continueSession(id: string) {
+  const row =
+    allSessions.value.find((item) => item.id === id) ??
+    sessions.value.find((item) => item.id === id)
+  if (row?.mode === 'meeting') {
+    meetingSessionID.value = id
+    view.value = 'meeting'
+    await nextTick()
+    await meetingRef.value?.resume(id)
+    return
+  }
+  view.value = 'copilot'
+  await openSession(id)
+  if (currentSessionID.value === id) await copilotRef.value?.startListening()
 }
 
 // Reopening replaces the conversation and shows every saved message. The
@@ -464,6 +501,7 @@ async function toggleAlwaysOnTop() {
         v-model:resizing="sidebarResizing"
         @new-session="newSession"
         @show-current="view = 'copilot'"
+        @continue-session="continueSession"
         @show-recording="meetingSessionID = meetingLive.sessionId"
         @start-meeting="meetingRef?.start()"
         @new-practice="practiceRef?.reset()"
@@ -487,6 +525,7 @@ async function toggleAlwaysOnTop() {
           @opened="meetingSessionID = $event"
           @live-state="meetingState = $event"
           @live-status="meetingLive = { ...$event, at: Date.now() }"
+          :recent="recentMeeting"
           @sessions-changed="refreshSessions"
         />
         <PracticeView
@@ -510,6 +549,8 @@ async function toggleAlwaysOnTop() {
             v-model:panels-resizing="panelsResizing"
             @open-session-setup="showSessionSetup = true"
             @change-perspective="changePerspective"
+            :recent-session="recentCopilot"
+            @continue-session="continueSession"
           />
         </div>
 

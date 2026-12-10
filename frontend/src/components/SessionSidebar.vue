@@ -21,6 +21,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'new-session'): void
   (event: 'show-current'): void
+  (event: 'continue-session', id: string): void
   (event: 'show-recording'): void
   (event: 'start-meeting'): void
   (event: 'new-practice'): void
@@ -369,6 +370,13 @@ const practiceSummary = computed(() => {
   return `${turns} ${turns === 1 ? 'pregunta' : 'preguntas'} · ${props.practiceState.label}`
 })
 
+// ▶ on a row continues it: hidden where there is nothing to continue — the
+// meeting being recorded, or the copilot session already listening.
+function canContinue(row: SessionRow) {
+  if (row.mode === 'meeting') return props.meetingLive.state === 'idle'
+  return !(props.listening && row.id === props.currentSessionId)
+}
+
 function isOpen(row: SessionRow) {
   return row.mode === 'meeting'
     ? props.view === 'meeting' && row.id === props.meetingSessionId
@@ -577,6 +585,15 @@ function isOpen(row: SessionRow) {
                 >
               </button>
               <span class="row-actions">
+                <button
+                  v-if="canContinue(row)"
+                  class="row-action continue"
+                  :title="row.mode === 'meeting' ? 'Continuar grabando' : 'Continuar escuchando'"
+                  :aria-label="`Continuar ${sessionLabel(row)}`"
+                  @click="emit('continue-session', row.id)"
+                >
+                  ▶
+                </button>
                 <button
                   type="button"
                   class="row-action"
@@ -967,6 +984,14 @@ function isOpen(row: SessionRow) {
 .row-action.active {
   color: #dfe2e6;
   background: rgb(32 28 46 / var(--surface-opacity));
+}
+.row-action.continue {
+  color: #86dfc2;
+  font-size: 9px;
+}
+.row-action.continue:hover {
+  color: #071711;
+  background: #62d7b3;
 }
 .row-action.session-delete {
   font-size: 14px;

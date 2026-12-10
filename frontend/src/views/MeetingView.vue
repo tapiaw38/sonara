@@ -21,6 +21,8 @@ import {
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { usePanelResize } from '../composables/usePanelResize'
 import CaptureButton from '../components/CaptureButton.vue'
+import ResumeCard from '../components/ResumeCard.vue'
+import type { SessionRow } from '../types'
 
 type Segment = {
   id: number
@@ -59,7 +61,12 @@ type Mic = { target: string; label: string; running: boolean; app: string }
 type SpeakerRef = { track: string; speakerKey: string }
 
 // sessionId is the saved meeting to show; empty means none picked yet.
-const props = defineProps<{ sessionId: string; audioLanguage: string }>()
+const props = defineProps<{
+  sessionId: string
+  audioLanguage: string
+  // The last meeting worth continuing, offered while nothing is open.
+  recent?: SessionRow
+}>()
 const emit = defineEmits<{
   (event: 'sessions-changed'): void
   (event: 'opened', id: string): void
@@ -364,9 +371,14 @@ function upsert(segment: Segment) {
 // sidebar's "Nueva transcripción", it starts a new one.
 const resumable = computed(() => !!view.value && status.value.state === 'idle')
 async function start(fresh = false) {
+  await begin(!fresh && resumable.value ? view.value!.sessionId : '')
+}
+
+// begin continues resumeID, or starts a new meeting when it is empty.
+async function begin(resumeID: string) {
+  if (busy.value) return
   busy.value = true
   message.value = ''
-  const resumeID = !fresh && resumable.value ? view.value!.sessionId : ''
   try {
     const next = (
       resumeID ? await ResumeMeetingTranscript(resumeID) : await StartMeetingTranscript()
@@ -387,7 +399,7 @@ async function stop() {
 }
 
 // The sidebar's "Nueva transcripción" starts the same way as the button here.
-defineExpose({ start: () => start(true) })
+defineExpose({ start: () => start(true), resume: (id: string) => begin(id) })
 
 // The summary at the end is written by the model, so exporting takes a few
 // seconds; the button says so meanwhile.
@@ -508,7 +520,16 @@ watch(
     <div class="content-header">
       <div>
         <p class="eyebrow">
-          TRANSCRIBIR · {{ shownIsLive ? 'EN CURSO' : view ? 'REUNIÓN GUARDADA' : 'NUEVA' }}
+          TRANSCRIBIR ·
+          {{
+            shownIsLive
+              ? 'EN CURSO'
+              : view
+                ? resumable
+                  ? 'REUNIÓN GUARDADA · ▶ CONTINÚA'
+                  : 'REUNIÓN GUARDADA'
+                : 'NUEVA'
+          }}
         </p>
         <h1>
           {{ view ? `Reunión · ${sessionDate(view.startedAt)}` : 'Transcripción de reunión' }}
@@ -790,10 +811,15 @@ watch(
         <span class="empty-icon">✦</span>
         <p v-if="shownIsLive">Escuchando… el texto aparece mientras hablan.</p>
         <p v-else-if="view">Esta reunión no tiene texto guardado.</p>
-        <p v-else>
-          Elegí un micrófono e iniciá la transcripción, o abrí una reunión guardada desde la barra
-          lateral.
-        </p>
+        <template v-else>
+          <p>Tocá ▶ para empezar una reunión nueva, o abrí una guardada desde la barra lateral.</p>
+          <ResumeCard
+            v-if="recent && status.state === 'idle'"
+            :row="recent"
+            :disabled="!canStart"
+            @continue="begin"
+          />
+        </template>
       </div>
       <div
         class="panel-resizer"

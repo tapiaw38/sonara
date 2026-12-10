@@ -16,17 +16,24 @@ import {
   StartListening,
   StopListening,
 } from '../../wailsjs/go/app/App'
-import type { Message, TranscriptEntry } from '../types'
+import type { Message, SessionRow, TranscriptEntry } from '../types'
 import TranscriptTurnText from '../components/TranscriptTurnText.vue'
 import { copyText } from '../clipboard'
 import TranslationsToggle from '../components/TranslationsToggle.vue'
 import CaptureButton from '../components/CaptureButton.vue'
+import ResumeCard from '../components/ResumeCard.vue'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
-const props = defineProps<{ assistantMode: string; perspective: string }>()
+const props = defineProps<{
+  assistantMode: string
+  perspective: string
+  // The last copilot session worth continuing, offered while this one is empty.
+  recentSession?: SessionRow
+}>()
 const emit = defineEmits<{
   (event: 'open-session-setup'): void
   (event: 'change-perspective', perspective: string): void
+  (event: 'continue-session', id: string): void
 }>()
 
 const listening = defineModel<boolean>('listening', { default: false })
@@ -602,7 +609,13 @@ async function clearPreviousSuggestion() {
   }
 }
 
+// The sidebar's continue action: the session is open, now listen.
+async function startListening() {
+  if (!listening.value) await toggleListening()
+}
+
 defineExpose({
+  startListening,
   beginSessionSwitch,
   resetAfterNewSession,
   restoreOpenedSession,
@@ -851,6 +864,11 @@ onBeforeUnmount(() => {
       <div v-else class="empty-state">
         <span class="empty-icon">✦</span>
         <p>{{ emptyConversationLabel }}</p>
+        <ResumeCard
+          v-if="recentSession && !listening"
+          :row="recentSession"
+          @continue="emit('continue-session', $event)"
+        />
       </div>
       <div class="composer">
         <textarea
