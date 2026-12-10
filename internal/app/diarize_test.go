@@ -280,3 +280,37 @@ func TestPeriodicDiarizationLabelsDuringTheMeeting(t *testing.T) {
 		t.Errorf("a mid-meeting note should say it is partial, got %q", note)
 	}
 }
+
+// A resumed meeting separates only its new audio: the separator's spans start
+// at zero, they belong at the resume point, and its speakers must not take the
+// keys (and names) of the earlier recording.
+func TestResumedRunLabelsOnlyNewSegmentsWithItsOwnKeys(t *testing.T) {
+	a, database := testMeetingApp(t)
+	run := testRun(t, a, database)
+	oldID, _ := database.InsertSegment("m1", storage.TranscriptSegment{Track: storage.TrackOutput, SpeakerKey: "spk_0", StartMS: 0, EndMS: 4000, Text: "Antes", Status: storage.SegmentOK})
+	if err := database.SaveSpeakerName("m1", storage.TrackOutput, "spk_0", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	run.origin, run.keyPrefix = 61_000, "r61_"
+	newID, _ := database.InsertSegment("m1", storage.TranscriptSegment{Track: storage.TrackOutput, StartMS: 62_000, EndMS: 66_000, Text: "Después", Status: storage.SegmentOK})
+	a.diarizer = fakeGemini(t, []diarize.Span{{StartMS: 1000, EndMS: 5000, Speaker: "Speaker 1"}}, http.StatusOK, "")
+	run.diarizePCM = make([]byte, 6*audio.SampleRate*2)
+
+	a.runDiarization(run)
+
+	segments, _ := database.TranscriptSegments("m1")
+	byID := map[int64]storage.TranscriptSegment{}
+	for _, s := range segments {
+		byID[s.ID] = s
+	}
+	if byID[oldID].SpeakerKey != "spk_0" {
+		t.Errorf("earlier segment relabeled to %q", byID[oldID].SpeakerKey)
+	}
+	if byID[newID].SpeakerKey != "r61_spk_0" {
+		t.Errorf("new segment key = %q, want r61_spk_0", byID[newID].SpeakerKey)
+	}
+	names, _ := database.SpeakerNames("m1")
+	if names["meeting_output:spk_0"] != "Ana" || names["meeting_output:r61_spk_0"] == "Ana" {
+		t.Errorf("names mixed across recordings: %v", names)
+	}
+}

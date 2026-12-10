@@ -60,6 +60,10 @@ func (a *App) runVoiceMatch(run *meetingRun) {
 	if len(spans) == 0 {
 		return
 	}
+	for i := range spans {
+		spans[i].StartMS += run.origin
+		spans[i].EndMS += run.origin
+	}
 	a.mu.RLock()
 	database := a.store
 	a.mu.RUnlock()

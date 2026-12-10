@@ -51,6 +51,14 @@ type meetingRun struct {
 	sessionID string
 	started   time.Time
 	language  string
+	// origin is where this recording starts on the meeting's clock: 0 for a
+	// new meeting, just after the last stored block when one is resumed. The
+	// separation buffers start there, so their spans are shifted by it.
+	origin int64
+	// keyPrefix keeps a resumed recording's speakers apart from the earlier
+	// ones: the separator numbers from zero every time, so its "spk_0" may
+	// be someone else than the "spk_0" the user already named.
+	keyPrefix string
 	cancel    context.CancelFunc
 	jobs      chan meeting.Block
 	recorders sync.WaitGroup
@@ -221,6 +229,23 @@ func (a *App) setMicrophoneLocked(name string) {
 // copilot session: the meeting is its own session, and the copilot can keep
 // listening (or not) independently.
 func (a *App) StartMeetingTranscript() (MeetingStatus, error) {
+	return a.beginMeeting("")
+}
+
+// ResumeMeetingTranscript records more of a saved meeting: the new blocks are
+// stored in the same session, after the last one, and the meeting's clock
+// keeps counting from there.
+func (a *App) ResumeMeetingTranscript(sessionID string) (MeetingStatus, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return MeetingStatus{}, fmt.Errorf("falta la reunión a continuar")
+	}
+	return a.beginMeeting(sessionID)
+}
+
+// resumeGapMS separates a resumed recording from the previous one on the clock.
+const resumeGapMS = 1000
+
+func (a *App) beginMeeting(resumeID string) (MeetingStatus, error) {
 	a.mu.Lock()
 	if a.meeting != nil && a.meeting.stateNow() != meetingIdle {
 		a.mu.Unlock()
@@ -244,23 +269,54 @@ func (a *App) StartMeetingTranscript() (MeetingStatus, error) {
 		parent = context.Background()
 	}
 
-	started := time.Now()
-	sessionID := newSessionID()
-	if err := database.SaveSession(sessionID, storage.MeetingMode, language); err != nil {
-		return MeetingStatus{}, fmt.Errorf("no se pudo crear la sesión: %w", err)
-	}
-	// A title up front keeps the session list readable and stops the copilot's
-	// model-based titling from ever running on a meeting.
-	if err := database.SaveTitle(sessionID, "Reunión · "+started.Format("2006-01-02 15:04")); err != nil {
-		logf("could not title meeting %s: %v", sessionID, err)
+	now := time.Now()
+	sessionID, origin, keyPrefix := resumeID, int64(0), ""
+	if resumeID == "" {
+		sessionID = newSessionID()
+		if err := database.SaveSession(sessionID, storage.MeetingMode, language); err != nil {
+			return MeetingStatus{}, fmt.Errorf("no se pudo crear la sesión: %w", err)
+		}
+		// A title up front keeps the session list readable and stops the copilot's
+		// model-based titling from ever running on a meeting.
+		if err := database.SaveTitle(sessionID, "Reunión · "+now.Format("2006-01-02 15:04")); err != nil {
+			logf("could not title meeting %s: %v", sessionID, err)
+		}
+	} else {
+		_, mode, savedLanguage, err := database.SessionInfo(resumeID)
+		if err != nil {
+			return MeetingStatus{}, err
+		}
+		if mode != storage.MeetingMode {
+			return MeetingStatus{}, fmt.Errorf("sólo se puede continuar una reunión")
+		}
+		segments, err := database.TranscriptSegments(resumeID)
+		if err != nil {
+			return MeetingStatus{}, err
+		}
+		for _, segment := range segments {
+			origin = max(origin, segment.EndMS)
+		}
+		if len(segments) > 0 {
+			origin += resumeGapMS
+		}
+		keyPrefix = fmt.Sprintf("r%d_", origin/1000)
+		if savedLanguage != "" {
+			language = savedLanguage
+		}
 	}
 
 	ctx, cancel := context.WithCancel(parent)
 	run := &meetingRun{
-		sessionID: sessionID, started: started, language: language, cancel: cancel,
+		// started is moved back by origin so elapsed time, and with it every
+		// new block, continues on the meeting's existing clock.
+		sessionID: sessionID, started: now.Add(-time.Duration(origin) * time.Millisecond), language: language, cancel: cancel,
+		origin: origin, keyPrefix: keyPrefix,
 		jobs: make(chan meeting.Block, meetingQueue), done: make(chan struct{}),
 		state:  meetingRecording,
-		tracks: map[string]string{storage.TrackMicrophone: "starting", storage.TrackOutput: "starting"}, lastEnd: map[string]int64{},
+		tracks: map[string]string{storage.TrackMicrophone: "starting", storage.TrackOutput: "starting"},
+		// Both tracks "ended" where the earlier recording did, so nothing
+		// before origin is mistaken for a stretch that was not captured.
+		lastEnd:     map[string]int64{storage.TrackMicrophone: origin, storage.TrackOutput: origin},
 		failedBlock: map[int64]meeting.Block{},
 	}
 	a.mu.Lock()
@@ -276,7 +332,11 @@ func (a *App) StartMeetingTranscript() (MeetingStatus, error) {
 	}
 	run.periodic.Add(1)
 	go a.periodicDiarization(ctx, run)
-	logf("meeting transcript %s started (provider %s)", sessionID, backend.MeetingProvider())
+	if resumeID == "" {
+		logf("meeting transcript %s started (provider %s)", sessionID, backend.MeetingProvider())
+	} else {
+		logf("meeting transcript %s resumed at %dms (provider %s)", sessionID, origin, backend.MeetingProvider())
+	}
 	a.emitMeetingStatus()
 	return a.MeetingTranscriptStatus(), nil
 }

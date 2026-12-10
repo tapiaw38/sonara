@@ -146,6 +146,10 @@ export function RenameSession(arg1, arg2) {
   return window['go']['app']['App']['RenameSession'](arg1, arg2);
 }
 
+export function ResumeMeetingTranscript(arg1) {
+  return window['go']['app']['App']['ResumeMeetingTranscript'](arg1);
+}
+
 export function RetryMeetingSegments(arg1) {
   return window['go']['app']['App']['RetryMeetingSegments'](arg1);
 }

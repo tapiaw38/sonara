@@ -76,6 +76,8 @@ export function RenameMeetingSpeaker(arg1:string,arg2:string,arg3:string,arg4:st
 
 export function RenameSession(arg1:string,arg2:string):Promise<void>;
 
+export function ResumeMeetingTranscript(arg1:string):Promise<app.MeetingStatus>;
+
 export function RetryMeetingSegments(arg1:string):Promise<number>;
 
 export function SaveAPIUsagePrices(arg1:Array<storage.UsagePrice>):Promise<void>;

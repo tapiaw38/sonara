@@ -15,6 +15,7 @@ import {
   SetMeetingPeople,
   SetMicrophone,
   StartMeetingTranscript,
+  ResumeMeetingTranscript,
   StopMeetingTranscript,
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
@@ -359,11 +360,17 @@ function upsert(segment: Segment) {
   void scrollToEnd()
 }
 
-async function start() {
+// With a saved meeting open, ▶ continues it; otherwise, and always from the
+// sidebar's "Nueva transcripción", it starts a new one.
+const resumable = computed(() => !!view.value && status.value.state === 'idle')
+async function start(fresh = false) {
   busy.value = true
   message.value = ''
+  const resumeID = !fresh && resumable.value ? view.value!.sessionId : ''
   try {
-    const next = (await StartMeetingTranscript()) as Status
+    const next = (
+      resumeID ? await ResumeMeetingTranscript(resumeID) : await StartMeetingTranscript()
+    ) as Status
     applyStatus(next)
     emit('opened', next.sessionId)
     emit('sessions-changed')
@@ -380,7 +387,7 @@ async function stop() {
 }
 
 // The sidebar's "Nueva transcripción" starts the same way as the button here.
-defineExpose({ start })
+defineExpose({ start: () => start(true) })
 
 // The summary at the end is written by the model, so exporting takes a few
 // seconds; the button says so meanwhile.
@@ -514,7 +521,7 @@ watch(
           :live="recording"
           :busy="busy || processing"
           :disabled="!recording && !canStart"
-          start-label="Iniciar transcripción"
+          :start-label="resumable ? 'Continuar esta reunión' : 'Iniciar transcripción'"
           stop-label="Detener transcripción"
           :busy-label="processing ? 'Terminando de transcribir lo grabado…' : 'Iniciando…'"
           :reason="selectedMicAvailable ? undefined : 'Elegí un micrófono en Ajustes para empezar'"

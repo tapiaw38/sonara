@@ -185,6 +185,11 @@ func (a *App) applyDiarization(ctx context.Context, run *meetingRun, track strin
 		return 0
 	}
 	spans = diarize.MergeMinorSpeakers(spans)
+	// The buffer starts at the run's origin; segments sit on the meeting clock.
+	for i := range spans {
+		spans[i].StartMS += run.origin
+		spans[i].EndMS += run.origin
+	}
 	a.mu.RLock()
 	database := a.store
 	a.mu.RUnlock()
@@ -205,7 +210,7 @@ func (a *App) applyDiarization(ctx context.Context, run *meetingRun, track strin
 		if raw == "" {
 			continue
 		}
-		key := keys[raw]
+		key := run.keyPrefix + keys[raw]
 		if segment.SpeakerKey == key {
 			continue // nothing changed: do not re-announce it
 		}
