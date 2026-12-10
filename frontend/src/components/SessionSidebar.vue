@@ -92,17 +92,6 @@ function toggleGroup(id: string) {
 }
 const isCollapsed = (id: string) => !props.selectedTopic && collapsed.value.includes(id)
 
-function closeTopicMenu(event: Event) {
-  if (event.currentTarget instanceof HTMLElement) {
-    event.currentTarget.closest('details')?.removeAttribute('open')
-  }
-}
-
-function askTopic(event: Event, id: string) {
-  closeTopicMenu(event)
-  emit('consult', 'topic', id)
-}
-
 function topicIDs(row: SessionRow) {
   return row.topics?.map((topic) => topic.id) ?? []
 }
@@ -507,16 +496,28 @@ function isOpen(row: SessionRow) {
           >
             {{ topic.name }}<span class="badge-count">{{ topic.conversations }}</span>
           </button>
-          <details class="topic-badge-menu" @keydown.esc="closeTopicMenu">
-            <summary class="topic-badge" :aria-label="`Acciones de ${topic.name}`">⋯</summary>
-            <button
-              type="button"
-              class="topic-badge topic-badge-menu-action"
-              @click="askTopic($event, topic.id)"
+          <button
+            type="button"
+            class="topic-badge topic-ask"
+            :title="`Preguntar sobre ${topic.name}`"
+            :aria-label="`Preguntar sobre ${topic.name}`"
+            @click="emit('consult', 'topic', topic.id)"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
             >
-              Preguntar
-            </button>
-          </details>
+              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
+              <path d="M8.5 11h7M8.5 14.5h4" />
+            </svg>
+          </button>
         </div>
       </div>
 
@@ -601,7 +602,20 @@ function isOpen(row: SessionRow) {
                   :aria-label="`Preguntar sobre ${sessionLabel(row)}`"
                   @click="emit('consult', 'conversation', row.id)"
                 >
-                  💬
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
+                    <path d="M8.5 11h7M8.5 14.5h4" />
+                  </svg>
                 </button>
                 <button
                   class="row-action"
@@ -786,24 +800,13 @@ function isOpen(row: SessionRow) {
 .topic-badge-group > button {
   border-radius: 999px 0 0 999px;
 }
-.topic-badge-menu {
-  position: relative;
-}
-.topic-badge-menu summary {
-  list-style: none;
+.topic-ask {
+  padding: 4px 7px;
   border-left: 0;
   border-radius: 0 999px 999px 0;
-  cursor: pointer;
 }
-.topic-badge-menu summary::-webkit-details-marker {
-  display: none;
-}
-.topic-badge-menu-action {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 3;
-  background: #171c22;
+.topic-ask:hover {
+  color: #86dfc2;
 }
 .topic-badge:hover {
   color: #dfe2e6;
@@ -974,6 +977,8 @@ function isOpen(row: SessionRow) {
   width: 20px;
   height: 22px;
   flex: none;
+  display: grid;
+  place-items: center;
   border-radius: 5px;
   color: #8a8c9a;
   background: transparent;
