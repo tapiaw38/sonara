@@ -92,6 +92,35 @@ function toggleGroup(id: string) {
 }
 const isCollapsed = (id: string) => !props.selectedTopic && collapsed.value.includes(id)
 
+// The ⋯ menu of a topic badge: one open at a time, closed by a click
+// elsewhere or Escape. A menu, not a single button, so more actions fit.
+const topicMenu = ref('')
+// The sidebar clips what overflows it, so an open menu shifts left as far as
+// needed to stay inside.
+const topicMenuShift = ref(0)
+function toggleTopicMenu(event: MouseEvent, id: string) {
+  topicMenu.value = topicMenu.value === id ? '' : id
+  topicMenuShift.value = 0
+  if (!topicMenu.value) return
+  const anchor = (event.currentTarget as HTMLElement).closest('.topic-menu')
+  void nextTick(() => {
+    const menu = anchor?.querySelector<HTMLElement>('.topic-menu-options')
+    const bounds = sidebar.value?.getBoundingClientRect()
+    if (!menu || !bounds) return
+    const rect = menu.getBoundingClientRect()
+    topicMenuShift.value = Math.min(0, bounds.right - 8 - rect.right)
+    topicMenuShift.value = Math.max(topicMenuShift.value, bounds.left + 8 - rect.left)
+  })
+}
+function closeTopicMenu(event: FocusEvent) {
+  const menu = event.currentTarget as HTMLElement
+  if (!menu.contains(event.relatedTarget as Node | null)) topicMenu.value = ''
+}
+function askTopic(id: string) {
+  topicMenu.value = ''
+  emit('consult', 'topic', id)
+}
+
 function topicIDs(row: SessionRow) {
   return row.topics?.map((topic) => topic.id) ?? []
 }
@@ -496,28 +525,43 @@ function isOpen(row: SessionRow) {
           >
             {{ topic.name }}<span class="badge-count">{{ topic.conversations }}</span>
           </button>
-          <button
-            type="button"
-            class="topic-badge topic-ask"
-            :title="`Preguntar sobre ${topic.name}`"
-            :aria-label="`Preguntar sobre ${topic.name}`"
-            @click="emit('consult', 'topic', topic.id)"
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+          <span class="topic-menu" @focusout="closeTopicMenu" @keydown.esc="topicMenu = ''">
+            <button
+              type="button"
+              class="topic-badge topic-menu-toggle"
+              :aria-expanded="topicMenu === topic.id"
+              aria-haspopup="menu"
+              :aria-label="`Acciones de ${topic.name}`"
+              :title="`Acciones de ${topic.name}`"
+              @click="toggleTopicMenu($event, topic.id)"
             >
-              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
-              <path d="M8.5 11h7M8.5 14.5h4" />
-            </svg>
-          </button>
+              ⋯
+            </button>
+            <span
+              v-if="topicMenu === topic.id"
+              class="topic-menu-options"
+              role="menu"
+              :style="{ transform: `translateX(${topicMenuShift}px)` }"
+            >
+              <button role="menuitem" @click="askTopic(topic.id)">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
+                  <path d="M8.5 11h7M8.5 14.5h4" />
+                </svg>
+                <span>Preguntar sobre el tema</span>
+              </button>
+            </span>
+          </span>
         </div>
       </div>
 
@@ -800,12 +844,47 @@ function isOpen(row: SessionRow) {
 .topic-badge-group > button {
   border-radius: 999px 0 0 999px;
 }
-.topic-ask {
+.topic-menu {
+  position: relative;
+  display: flex;
+}
+.topic-menu-toggle {
   padding: 4px 7px;
   border-left: 0;
   border-radius: 0 999px 999px 0;
 }
-.topic-ask:hover {
+.topic-menu-options {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 5px);
+  left: 0;
+  min-width: 190px;
+  padding: 4px;
+  display: grid;
+  gap: 2px;
+  border: 1px solid #353b42;
+  border-radius: 9px;
+  background: #13161b;
+  box-shadow: 0 14px 34px #000a;
+}
+.topic-menu-options button {
+  padding: 7px 9px;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border-radius: 6px;
+  color: #cfd3d9;
+  background: transparent;
+  font-size: 11px;
+  text-align: left;
+  white-space: nowrap;
+}
+.topic-menu-options button:hover {
+  color: #f0f4f5;
+  background: #1d2128;
+}
+.topic-menu-options svg {
+  flex: none;
   color: #86dfc2;
 }
 .topic-badge:hover {
