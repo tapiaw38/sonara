@@ -558,7 +558,7 @@ function isOpen(row: SessionRow) {
                   <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
                   <path d="M8.5 11h7M8.5 14.5h4" />
                 </svg>
-                <span>Preguntar sobre el tema</span>
+                <span>Preguntar</span>
               </button>
             </span>
           </span>
@@ -858,7 +858,7 @@ function isOpen(row: SessionRow) {
   z-index: 30;
   top: calc(100% + 5px);
   left: 0;
-  min-width: 190px;
+  min-width: 120px;
   padding: 4px;
   display: grid;
   gap: 2px;
