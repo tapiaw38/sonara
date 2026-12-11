@@ -3,6 +3,8 @@
 import {chatwin} from '../models';
 import {storage} from '../models';
 
+export function AlwaysOnTop():Promise<boolean>;
+
 export function GetState():Promise<chatwin.State>;
 
 export function ListProviders():Promise<Array<chatwin.Provider>>;

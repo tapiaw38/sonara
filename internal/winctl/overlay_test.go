@@ -1,6 +1,73 @@
 package winctl
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+// fakeMango stands in for mmsg: a focus sequence and the commands received.
+func fakeMango(t *testing.T, seq ...mangoClient) *[]string {
+	t.Helper()
+	var sent []string
+	i := 0
+	oldFocused, oldDispatch := focused, dispatch
+	focused = func() (mangoClient, error) {
+		if len(seq) == 0 {
+			return mangoClient{}, errors.New("sin compositor")
+		}
+		c := seq[min(i, len(seq)-1)]
+		i++
+		return c, nil
+	}
+	dispatch = func(cmd string) error { sent = append(sent, cmd); return nil }
+	t.Cleanup(func() { focused, dispatch = oldFocused, oldDispatch })
+	return &sent
+}
+
+func TestPinWhenFocusedWaitsForOwnWindow(t *testing.T) {
+	sent := fakeMango(t, mangoClient{PID: 1}, mangoClient{PID: 1}, mangoClient{PID: 42})
+	var o Overlay
+	if !o.PinWhenFocused(context.Background(), 42, time.Second) {
+		t.Fatal("debe pinear cuando la ventana propia toma el foco")
+	}
+	if len(*sent) != 2 || (*sent)[0] != "togglefloating" || (*sent)[1] != "toggleoverlay" {
+		t.Fatalf("debe flotar y poner encima la ventana propia, dio %v", *sent)
+	}
+}
+
+func TestPinWhenFocusedNeverPinsAnotherWindow(t *testing.T) {
+	sent := fakeMango(t, mangoClient{PID: 1})
+	var o Overlay
+	if o.PinWhenFocused(context.Background(), 42, 250*time.Millisecond) {
+		t.Fatal("sin foco propio no debe informar éxito")
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("no debe tocar otra ventana, mandó %v", *sent)
+	}
+}
+
+func TestPinWhenFocusedKeepsWindowAlreadyOnTop(t *testing.T) {
+	sent := fakeMango(t, mangoClient{PID: 42, IsOverlay: true, IsFloating: true})
+	var o Overlay
+	if !o.PinWhenFocused(context.Background(), 42, time.Second) || len(*sent) != 0 {
+		t.Fatalf("ya encima: nada que hacer, mandó %v", *sent)
+	}
+}
+
+func TestPinnedThenToggleUnpinsAndRestoresTiling(t *testing.T) {
+	sent := fakeMango(t, mangoClient{PID: 42}, mangoClient{PID: 42, IsOverlay: true, IsFloating: true})
+	var o Overlay
+	o.PinWhenFocused(context.Background(), 42, time.Second)
+	*sent = nil
+	if !o.Toggle() {
+		t.Fatal("el botón debe poder despinear")
+	}
+	if len(*sent) != 2 || (*sent)[0] != "toggleoverlay" || (*sent)[1] != "togglefloating" {
+		t.Fatalf("despinear debe sacar el overlay y volver a tiled, dio %v", *sent)
+	}
+}
 
 func TestOverlayPlanFloatsTiledWindowBeforeOverlay(t *testing.T) {
 	cmds, floated := Plan(false, false, false)

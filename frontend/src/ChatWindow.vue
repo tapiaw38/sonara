@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
+  AlwaysOnTop,
   GetState,
   ListProviders,
   ListTopics,
@@ -42,8 +43,9 @@ const editor = ref<HTMLTextAreaElement>()
 const listeners: (() => void)[] = []
 const last = computed(() => turns.value.at(-1))
 // Same behaviour as the main window's "Siempre encima": the hint to the
-// window system, then the compositor (mango) for the real thing.
-const alwaysOnTop = ref(false)
+// window system, then the compositor (mango) for the real thing. The window
+// opens pinned; the same button unpins it.
+const alwaysOnTop = ref(true)
 async function toggleAlwaysOnTop() {
   const target = !alwaysOnTop.value
   WindowSetAlwaysOnTop(target)
@@ -92,7 +94,10 @@ onMounted(async () => {
       void nextTick(() => editor.value?.focus())
     }),
     EventsOn('consult:error', (message: string) => (error.value = message)),
+    // Pinning on open can fail (the window never got focus): show it unpinned.
+    EventsOn('consult:on-top', (on: boolean) => (alwaysOnTop.value = on)),
   )
+  void AlwaysOnTop().then((on) => (alwaysOnTop.value = on))
   const initialRevision = revision
   try {
     const [next, available, savedTopics] = await Promise.all([
@@ -214,7 +219,9 @@ function markdown(text: string) {
           :class="{ active: alwaysOnTop }"
           :aria-pressed="alwaysOnTop"
           aria-label="Siempre encima"
-          title="Siempre encima"
+          :title="
+            alwaysOnTop ? 'Fijada encima · clic para soltar' : 'Fijar encima de otras ventanas'
+          "
           @click="toggleAlwaysOnTop"
         >
           <AppIcon name="pin" :size="15" />
