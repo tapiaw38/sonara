@@ -10,15 +10,16 @@ import (
 )
 
 const (
-	Copilot     = "copilot"
-	Practice    = "practice"
-	Live        = "live-transcription"
-	Meeting     = "meeting-transcription"
-	TTS         = "tts"
-	Translation = "translation"
-	Summary     = "summary"
-	Names       = "names"
-	Diarization = "diarization"
+	Consultation = "consultation"
+	Copilot      = "copilot"
+	Practice     = "practice"
+	Live         = "live-transcription"
+	Meeting      = "meeting-transcription"
+	TTS          = "tts"
+	Translation  = "translation"
+	Summary      = "summary"
+	Names        = "names"
+	Diarization  = "diarization"
 )
 
 type Entry struct {

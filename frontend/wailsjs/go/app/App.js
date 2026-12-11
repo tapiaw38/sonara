@@ -26,8 +26,16 @@ export function ClaimWindowFocus() {
   return window['go']['app']['App']['ClaimWindowFocus']();
 }
 
+export function CreateTopic(arg1, arg2) {
+  return window['go']['app']['App']['CreateTopic'](arg1, arg2);
+}
+
 export function DeleteSession(arg1) {
   return window['go']['app']['App']['DeleteSession'](arg1);
+}
+
+export function DeleteTopic(arg1) {
+  return window['go']['app']['App']['DeleteTopic'](arg1);
 }
 
 export function DeleteVoiceSample() {
@@ -38,8 +46,8 @@ export function DiscardPendingSegment() {
   return window['go']['app']['App']['DiscardPendingSegment']();
 }
 
-export function ExportMeetingTranscript(arg1) {
-  return window['go']['app']['App']['ExportMeetingTranscript'](arg1);
+export function ExportMeetingTranscript(arg1, arg2) {
+  return window['go']['app']['App']['ExportMeetingTranscript'](arg1, arg2);
 }
 
 export function GetAPIUsage() {
@@ -82,6 +90,10 @@ export function ListeningStatus() {
   return window['go']['app']['App']['ListeningStatus']();
 }
 
+export function MCPConnection() {
+  return window['go']['app']['App']['MCPConnection']();
+}
+
 export function MeetingPeople() {
   return window['go']['app']['App']['MeetingPeople']();
 }
@@ -106,6 +118,10 @@ export function NewSession() {
   return window['go']['app']['App']['NewSession']();
 }
 
+export function OpenConsultation(arg1, arg2) {
+  return window['go']['app']['App']['OpenConsultation'](arg1, arg2);
+}
+
 export function OpenSession(arg1) {
   return window['go']['app']['App']['OpenSession'](arg1);
 }
@@ -124,6 +140,14 @@ export function RecordVoiceSample() {
 
 export function RenameMeetingSpeaker(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['RenameMeetingSpeaker'](arg1, arg2, arg3, arg4);
+}
+
+export function RenameSession(arg1, arg2) {
+  return window['go']['app']['App']['RenameSession'](arg1, arg2);
+}
+
+export function ResumeMeetingTranscript(arg1) {
+  return window['go']['app']['App']['ResumeMeetingTranscript'](arg1);
 }
 
 export function RetryMeetingSegments(arg1) {
@@ -158,6 +182,10 @@ export function Sessions() {
   return window['go']['app']['App']['Sessions']();
 }
 
+export function SessionsByTopic(arg1) {
+  return window['go']['app']['App']['SessionsByTopic'](arg1);
+}
+
 export function SetAssistantMode(arg1) {
   return window['go']['app']['App']['SetAssistantMode'](arg1);
 }
@@ -176,6 +204,10 @@ export function SetAzureOpenAIConfig(arg1, arg2, arg3, arg4, arg5, arg6, arg7, a
 
 export function SetDeepSeekAPIKey(arg1) {
   return window['go']['app']['App']['SetDeepSeekAPIKey'](arg1);
+}
+
+export function SetDiarizationProvider(arg1) {
+  return window['go']['app']['App']['SetDiarizationProvider'](arg1);
 }
 
 export function SetGeminiAPIKey(arg1) {
@@ -218,6 +250,10 @@ export function SetPracticeVoiceSpeed(arg1) {
   return window['go']['app']['App']['SetPracticeVoiceSpeed'](arg1);
 }
 
+export function SetSessionTopics(arg1, arg2) {
+  return window['go']['app']['App']['SetSessionTopics'](arg1, arg2);
+}
+
 export function SetTextProvider(arg1) {
   return window['go']['app']['App']['SetTextProvider'](arg1);
 }
@@ -246,10 +282,18 @@ export function StopPractice() {
   return window['go']['app']['App']['StopPractice']();
 }
 
-export function SuggestMeetingSpeakerNames(arg1) {
-  return window['go']['app']['App']['SuggestMeetingSpeakerNames'](arg1);
+export function TakeRequestedSession() {
+  return window['go']['app']['App']['TakeRequestedSession']();
 }
 
 export function ToggleAlwaysOnTop() {
   return window['go']['app']['App']['ToggleAlwaysOnTop']();
+}
+
+export function Topics() {
+  return window['go']['app']['App']['Topics']();
+}
+
+export function UpdateTopic(arg1, arg2, arg3) {
+  return window['go']['app']['App']['UpdateTopic'](arg1, arg2, arg3);
 }

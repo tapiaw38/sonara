@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from './AppIcon.vue'
 import { onMounted, ref, watch } from 'vue'
 import {
   GetAzureOpenAISettings,
@@ -10,6 +11,7 @@ import {
   SetLiveTranscribeMode,
   SetLiveTranscribeProvider,
   SetMeetingProvider,
+  SetDiarizationProvider,
   SetOpenAIAPIKey,
   SetTextProvider,
   SetPracticeVoiceProvider,
@@ -17,8 +19,10 @@ import {
   SetVisionProvider,
   AIEndpoint,
   ProviderStatus,
+  MCPConnection,
 } from '../../wailsjs/go/app/App'
 import type { AudioSourceOption } from '../types'
+import { copyText } from '../clipboard'
 
 defineProps<{
   audioSources: AudioSourceOption[]
@@ -61,11 +65,12 @@ const geminiKey = ref('')
 const geminiMessage = ref('')
 
 // Tabs: what changes often (Uso) first; keys are set once (Claves).
-type SettingsTab = 'uso' | 'claves' | 'audio'
+type SettingsTab = 'uso' | 'claves' | 'audio' | 'mcp'
 const tabs: { id: SettingsTab; label: string }[] = [
   { id: 'uso', label: 'Uso' },
   { id: 'claves', label: 'Claves' },
   { id: 'audio', label: 'Audio' },
+  { id: 'mcp', label: 'MCP' },
 ]
 const tabStorageKey = 'sonara.settingsTab'
 const storedTab = localStorage.getItem(tabStorageKey)
@@ -73,6 +78,38 @@ const tab = ref<SettingsTab>(
   tabs.some((t) => t.id === storedTab) ? (storedTab as SettingsTab) : 'uso',
 )
 watch(tab, (value) => localStorage.setItem(tabStorageKey, value))
+const mcpCommand = ref('')
+const mcpJSON = ref('')
+const mcpMessage = ref('')
+async function loadMCP() {
+  try {
+    const info = await MCPConnection()
+    mcpCommand.value = info.claudeCommand
+    mcpJSON.value = info.mcpServersJSON
+  } catch (error) {
+    mcpMessage.value = String(error)
+  }
+}
+const copied = ref('')
+let copiedTimer = 0
+async function copyMCP(value: string, which: string) {
+  mcpMessage.value = ''
+  try {
+    await copyText(value)
+    copied.value = which
+    window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => (copied.value = ''), 1400)
+  } catch (error) {
+    mcpMessage.value = String(error)
+  }
+}
+watch(
+  show,
+  (open) => {
+    if (open) void loadMCP()
+  },
+  { immediate: true },
+)
 
 // Which providers have a key, so the dropdowns can flag the missing ones.
 const ready = ref({
@@ -81,6 +118,7 @@ const ready = ref({
   azure: false,
   azureTranscribe: false,
   gemini: false,
+  localDiarization: false,
 })
 async function loadStatus() {
   try {
@@ -104,6 +142,7 @@ const providerText = ref('openai')
 const providerVision = ref('openai')
 const providerLiveTranscribe = ref('openai')
 const providerMeeting = ref('openai')
+const providerDiarization = ref('local')
 const providerVoice = ref('openai')
 const voiceSpeed = ref(1)
 const savingVoiceSpeed = ref(false)
@@ -134,6 +173,7 @@ async function loadProviders() {
     providerVision.value = providers.vision
     providerLiveTranscribe.value = providers.liveTranscribe
     providerMeeting.value = providers.meeting
+    providerDiarization.value = providers.diarization || 'local'
     providerVoice.value = providers.practiceVoice
     liveMode.value = providers.liveMode || 'batch'
     voiceSpeed.value = await GetPracticeVoiceSpeed()
@@ -239,7 +279,7 @@ async function refreshEndpoint() {
 }
 
 async function setProvider(
-  capability: 'text' | 'vision' | 'liveTranscribe' | 'meeting' | 'voice',
+  capability: 'text' | 'vision' | 'liveTranscribe' | 'meeting' | 'diarization' | 'voice',
   name: string,
 ) {
   providersMessage.value = ''
@@ -256,6 +296,9 @@ async function setProvider(
     } else if (capability === 'voice') {
       await SetPracticeVoiceProvider(name)
       await loadProviders()
+    } else if (capability === 'diarization') {
+      await SetDiarizationProvider(name)
+      providerDiarization.value = name
     } else {
       await SetMeetingProvider(name)
       providerMeeting.value = name
@@ -267,11 +310,13 @@ async function setProvider(
   }
 }
 
-async function saveVoiceSpeed() {
+async function saveVoiceSpeed(event: Event) {
+  const speed = (event.target as HTMLInputElement).valueAsNumber
   savingVoiceSpeed.value = true
   providersMessage.value = ''
   try {
-    await SetPracticeVoiceSpeed(voiceSpeed.value)
+    await SetPracticeVoiceSpeed(speed)
+    voiceSpeed.value = speed
   } catch (error) {
     providersMessage.value = String(error)
     await loadProviders()
@@ -291,7 +336,7 @@ async function saveGeminiKey() {
     await loadStatus()
     geminiMessage.value = removing
       ? 'Clave quitada: las reuniones ya no separan participantes.'
-      : 'Clave guardada: al terminar una reunión se intenta separar a los participantes.'
+      : 'Clave guardada. Se usa sólo si elegís Gemini en Proveedores → Separación de participantes.'
   } catch (error) {
     geminiMessage.value = String(error || 'No se pudo guardar la clave')
   } finally {
@@ -323,7 +368,7 @@ onMounted(async () => {
           <h2 id="settings-title">Configuración</h2>
         </div>
         <button class="dialog-close" aria-label="Cerrar configuración" @click="show = false">
-          ×
+          <AppIcon name="close" :size="15" />
         </button>
       </header>
       <nav class="settings-tabs" role="tablist" aria-label="Secciones de configuración">
@@ -343,7 +388,7 @@ onMounted(async () => {
       <div
         v-show="tab === 'uso'"
         :id="'settings-panel-uso'"
-        class="settings-section"
+        class="settings-section settings-grid"
         role="tabpanel"
         :aria-labelledby="'settings-tab-uso'"
       >
@@ -394,6 +439,28 @@ onMounted(async () => {
           <option value="azure">Azure OpenAI{{ missing('azure', true) }}</option>
           <option value="local">Whisper local (gratis)</option>
         </select>
+        <label for="provider-diarization">Separación de participantes</label>
+        <select
+          id="provider-diarization"
+          :value="providerDiarization"
+          @change="setProvider('diarization', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="local">
+            Local, sherpa-onnx (gratis){{ ready.localDiarization ? '' : ' (no instalado)' }}
+          </option>
+          <option value="gemini">Gemini{{ ready.gemini ? '' : ' (falta la clave)' }}</option>
+          <option value="off">Desactivada</option>
+        </select>
+        <small v-if="providerDiarization === 'gemini'" class="provider-hint"
+          >Envía el audio de la reunión a Gemini cada 3 minutos y al terminar. En el nivel gratuito
+          el cupo es de 20 pedidos por día.</small
+        >
+        <small
+          v-else-if="providerDiarization === 'local' && !ready.localDiarization"
+          class="provider-hint"
+          >sherpa-onnx no está instalado: las reuniones se transcriben sin separar participantes.
+          Instalación en el README.</small
+        >
         <label for="provider-voice">Voz (Práctica)</label>
         <select
           id="provider-voice"
@@ -424,15 +491,16 @@ onMounted(async () => {
         </label>
         <input
           id="voice-speed"
-          v-model.number="voiceSpeed"
+          :value="voiceSpeed"
+          @input="voiceSpeed = ($event.target as HTMLInputElement).valueAsNumber"
           type="range"
-          min="0.8"
-          max="1.3"
+          min="0.5"
+          max="1.5"
           step="0.05"
           :disabled="savingVoiceSpeed"
           @change="saveVoiceSpeed"
         />
-        <small class="provider-hint">Se aplica al iniciar la próxima práctica.</small>
+        <small class="provider-hint">Se aplica cuando el entrevistador vuelve a hablar.</small>
         <label for="live-mode">Modo de transcripción en vivo (copiloto)</label>
         <select
           id="live-mode"
@@ -640,9 +708,10 @@ onMounted(async () => {
               spellcheck="false"
               placeholder="AI…"
             /><small
-              >Envía a Gemini el audio de la reunión para separar participantes. Si grabaste una
-              muestra de voz, también la envía para detectar tu eco. Sin clave, la separación usa
-              sherpa-onnx local. La integración sigue pendiente de prueba con una clave real.</small
+              >Sólo se usa si elegís Gemini en Uso → Proveedores → Separación de participantes:
+              entonces envía a Gemini el audio de la reunión para separar participantes y, si
+              grabaste una muestra de voz, también la envía para detectar tu eco. Guardar la clave
+              no lo activa por sí sola.</small
             >
             <div class="api-key-actions">
               <button type="submit" :disabled="savingApiKey || !geminiKey">
@@ -682,7 +751,7 @@ onMounted(async () => {
             aria-label="Actualizar fuentes de audio"
             @click="emit('refresh-audio-sources')"
           >
-            ↻
+            <AppIcon name="refresh" :size="13" />
           </button>
         </div>
         <small v-if="audioGuessing" class="audio-source-hint guessing"
@@ -703,6 +772,145 @@ onMounted(async () => {
           </button>
         </div>
       </div>
+      <div
+        v-show="tab === 'mcp'"
+        id="settings-panel-mcp"
+        class="settings-section"
+        role="tabpanel"
+        aria-labelledby="settings-tab-mcp"
+      >
+        <h3>Conexión MCP</h3>
+        <small class="provider-hint"
+          >Conectá Claude Code u otro cliente MCP para preguntar sobre tus conversaciones y
+          organizarlas en temas. Corre en tu equipo, sin abrir puertos.</small
+        >
+        <div class="mcp-permissions">
+          <div>
+            <span class="mcp-permissions-title ok">Puede</span>
+            <ul>
+              <li>Consultar, buscar y leer conversaciones</li>
+              <li>Resumir y responder preguntas</li>
+              <li>Crear, editar y borrar temas</li>
+              <li>Asignar conversaciones y renombrarlas</li>
+            </ul>
+          </div>
+          <div>
+            <span class="mcp-permissions-title no">Nunca</span>
+            <ul>
+              <li>Borrar conversaciones</li>
+              <li>Cambiar mensajes o transcripciones</li>
+              <li>Ver claves de API, ajustes o consumo</li>
+              <li>Gastar créditos de tus proveedores</li>
+            </ul>
+          </div>
+        </div>
+        <label>Claude Code</label>
+        <div class="mcp-snippet">
+          <pre id="mcp-claude">{{ mcpCommand || '…' }}</pre>
+          <button
+            type="button"
+            class="copy-code-button"
+            :disabled="!mcpCommand"
+            @click="copyMCP(mcpCommand, 'claude')"
+          >
+            {{ copied === 'claude' ? 'Copiado' : 'Copiar' }}
+          </button>
+        </div>
+        <label>Otros clientes <span>mcpServers</span></label>
+        <div class="mcp-snippet">
+          <pre id="mcp-json">{{ mcpJSON || '…' }}</pre>
+          <button
+            type="button"
+            class="copy-code-button"
+            :disabled="!mcpJSON"
+            @click="copyMCP(mcpJSON, 'json')"
+          >
+            {{ copied === 'json' ? 'Copiado' : 'Copiar' }}
+          </button>
+        </div>
+        <small class="provider-hint mcp-privacy"
+          >Lo que consulte el cliente se envía a su proveedor de IA. Registrá sólo clientes de
+          confianza. Los cambios hechos por MCP aparecen al volver a esta ventana.</small
+        >
+        <small v-if="mcpMessage" class="provider-error" role="alert">{{ mcpMessage }}</small>
+      </div>
     </section>
   </div>
 </template>
+
+<style scoped>
+.mcp-permissions {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mcp-permissions > div {
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+.mcp-permissions-title {
+  font-size: 11px;
+  font-weight: 700;
+}
+.mcp-permissions-title.ok {
+  color: var(--accent-mid);
+}
+.mcp-permissions-title.no {
+  color: #d99aa8;
+}
+.mcp-permissions ul {
+  margin: 7px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  list-style: none;
+}
+.mcp-permissions li {
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.mcp-permissions li::before {
+  margin-right: 6px;
+  color: var(--accent-mid);
+  content: '✓';
+}
+.mcp-permissions > div:last-child li::before {
+  color: #d99aa8;
+  content: '✕';
+}
+.settings-section > label span {
+  color: var(--text-faint);
+  font:
+    400 10.5px 'DM Mono',
+    monospace;
+}
+.mcp-snippet {
+  position: relative;
+}
+.mcp-snippet pre {
+  margin: 0;
+  padding: 11px 70px 11px 11px;
+  overflow-x: auto;
+  border: 1px solid var(--line-input);
+  border-radius: 8px;
+  color: #cfd3d9;
+  background: var(--surface-input);
+  font:
+    11px/1.55 'DM Mono',
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mcp-snippet .copy-code-button {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+.mcp-privacy {
+  margin-top: 12px;
+}
+</style>

@@ -14,6 +14,7 @@ package diarize
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"sonara/internal/audio"
@@ -47,31 +48,78 @@ type Engine interface {
 	Diarize(ctx context.Context, wav []byte, speakers int) ([]Span, error)
 }
 
-// Service picks the engine for each pass: Gemini when its key is set,
-// otherwise the local one. Setting a key in Settings is the opt-in, with no
-// separate feature flag.
+// Engines a user can choose for speaker separation.
+const (
+	EngineLocal  = "local"  // sherpa-onnx on this machine (default)
+	EngineGemini = "gemini" // Gemini in the cloud, only when chosen
+	EngineOff    = "off"
+)
+
+// Service runs the engine chosen in Settings. Saving a Gemini key no longer
+// switches it on by itself: Gemini was used silently whenever a key existed,
+// which spent a free-tier quota nobody knew was in use.
 type Service struct {
 	gemini *Gemini
 	local  Sherpa
+	mu     sync.RWMutex
+	chosen string
 	// CloudPeriod and LocalPeriod space the passes while a meeting runs.
 	// Fields so tests can shorten them.
 	CloudPeriod, LocalPeriod time.Duration
 }
 
 func NewService(gemini *Gemini) *Service {
-	return &Service{gemini: gemini, CloudPeriod: 3 * time.Minute, LocalPeriod: 20 * time.Second}
+	return &Service{gemini: gemini, chosen: EngineLocal, CloudPeriod: 3 * time.Minute, LocalPeriod: 20 * time.Second}
 }
+
+// NormalizeEngine maps anything unknown or empty to the local engine.
+func NormalizeEngine(name string) string {
+	switch name {
+	case EngineGemini, EngineOff:
+		return name
+	}
+	return EngineLocal
+}
+
+// SetEngine chooses the engine for every later pass.
+func (s *Service) SetEngine(name string) {
+	s.mu.Lock()
+	s.chosen = NormalizeEngine(name)
+	s.mu.Unlock()
+}
+
+// Engine is the chosen engine's name.
+func (s *Service) Engine() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.chosen
+}
+
+// LocalAvailable reports whether sherpa-onnx is installed.
+func (s *Service) LocalAvailable() bool { return s.local.Available() }
 
 func (s *Service) SetAPIKey(key string) { s.gemini.SetAPIKey(key) }
 
 // HasCloudKey reports whether Gemini is set up; echo detection needs it.
 func (s *Service) HasCloudKey() bool { return s.gemini.key() != "" }
 
-// Configured reports whether any engine can run.
-func (s *Service) Configured() bool { return s.HasCloudKey() || s.local.Available() }
+// Configured reports whether the chosen engine can run.
+func (s *Service) Configured() bool {
+	switch s.Engine() {
+	case EngineGemini:
+		return s.HasCloudKey()
+	case EngineLocal:
+		return s.local.Available()
+	}
+	return false
+}
+
+// UsesGemini reports whether Gemini is the chosen engine and has its key;
+// echo detection, which only Gemini can do, follows this.
+func (s *Service) UsesGemini() bool { return s.Engine() == EngineGemini && s.HasCloudKey() }
 
 func (s *Service) engine() Engine {
-	if s.HasCloudKey() {
+	if s.Engine() == EngineGemini {
 		return s.gemini
 	}
 	return s.local
@@ -88,7 +136,7 @@ func (s *Service) DetectEcho(ctx context.Context, sampleWav, meetingWav []byte) 
 
 // Period is the wait between passes during a meeting.
 func (s *Service) Period() time.Duration {
-	if s.HasCloudKey() {
+	if s.Engine() == EngineGemini {
 		return s.CloudPeriod
 	}
 	return s.LocalPeriod
@@ -96,7 +144,7 @@ func (s *Service) Period() time.Duration {
 
 // MinGrowth is how much new audio, in bytes, a pass needs.
 func (s *Service) MinGrowth() int {
-	if s.HasCloudKey() {
+	if s.Engine() == EngineGemini {
 		return CloudMinGrowth
 	}
 	return localMinGrowth

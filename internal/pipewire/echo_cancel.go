@@ -21,7 +21,8 @@ const EchoCancelSource = "sonara-aec-source"
 
 // echoCancelConfig runs PipeWire's WebRTC echo canceller as a separate client
 // process. monitor.mode takes the reference from whatever the speakers play,
-// so the interviewer's audio needs no rerouting.
+// so the interviewer's audio needs no rerouting. Placeholders: capture node
+// name, microphone, source node name.
 const echoCancelConfig = `context.properties = { log.level = 2 }
 context.spa-libs = { audio.convert.* = audioconvert/libspa-audioconvert support.* = support/libspa-support }
 context.modules = [
@@ -37,20 +38,32 @@ context.modules = [
       # ffmpeg already denoises after this; a second suppressor (and the
       # transient one) ate word onsets, worst while talking over the interviewer.
       aec.args = { webrtc.noise_suppression = false webrtc.transient_suppression = false webrtc.gain_control = false }
-      capture.props = { node.name = "sonara-aec-capture" node.passive = true target.object = %q }
-      source.props = { node.name = "` + EchoCancelSource + `" node.description = "Sonara (sin eco)" }
+      capture.props = { node.name = %q node.passive = true target.object = %q }
+      source.props = { node.name = %q node.description = "Sonara (sin eco)" }
     }
   }
 ]
 `
 
 // EchoCanceller owns one echo-cancel process for one microphone. The zero
-// value is ready to use and safe for concurrent callers.
+// value is ready to use and safe for concurrent callers. Name sets the source
+// node; two cancellers need different names to run at once (meetings keep
+// their own so stopping the copilot's does not cut a recording).
 type EchoCanceller struct {
+	Name string
+
 	mu   sync.Mutex
 	mic  string
 	cmd  *exec.Cmd
 	done chan struct{} // closed when the process exits
+}
+
+// SourceName is the node the canceller exposes.
+func (e *EchoCanceller) SourceName() string {
+	if e.Name != "" {
+		return e.Name
+	}
+	return EchoCancelSource
 }
 
 func (e *EchoCanceller) runningFor(mic string) bool {
@@ -71,25 +84,26 @@ func (e *EchoCanceller) runningFor(mic string) bool {
 func (e *EchoCanceller) Source(ctx context.Context, mic string) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	source := e.SourceName()
 	if e.runningFor(mic) {
-		return EchoCancelSource
+		return source
 	}
 	e.stopLocked()
 	if err := e.startLocked(mic); err != nil {
-		logx.Logf("practice: echo cancel disabled: %v", err)
+		logx.Logf("%s: echo cancel disabled: %v", source, err)
 		return mic
 	}
 	// pw-record silently falls back to the default mic on an unknown target,
 	// so wait for the node to exist before pointing it there.
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline) && ctx.Err() == nil; {
 		out, _ := exec.CommandContext(ctx, "pw-cli", "ls", "Node").Output()
-		if strings.Contains(string(out), `"`+EchoCancelSource+`"`) {
-			logx.Logf("practice: echo cancel on for %s", mic)
-			return EchoCancelSource
+		if strings.Contains(string(out), `"`+source+`"`) {
+			logx.Logf("%s: echo cancel on for %s", source, mic)
+			return source
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-	logx.Logf("practice: echo cancel did not start, using the raw microphone")
+	logx.Logf("%s: echo cancel did not start, using the raw microphone", source)
 	e.stopLocked()
 	return mic
 }
@@ -101,11 +115,12 @@ func (e *EchoCanceller) startLocked(mic string) error {
 	}
 	// Absolute path: pipewire -c resolves a relative one against its own
 	// config directories and fails silently.
-	path := filepath.Join(dir, "sonara", "practice-aec.conf")
+	source := e.SourceName()
+	path := filepath.Join(dir, "sonara", source+".conf")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(fmt.Sprintf(echoCancelConfig, mic)), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(echoCancelConfig, source+"-capture", mic, source)), 0o600); err != nil {
 		return err
 	}
 	cmd := exec.Command("pipewire", "-c", path)

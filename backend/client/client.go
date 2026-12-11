@@ -37,14 +37,13 @@ type Client struct {
 	liveTranscribe    *providers.Transcriber
 	meetingTranscribe *providers.Transcriber
 
-	respond      assistant.RespondUsecase
-	screen       assistant.AnalyzeScreenUsecase
-	transcribe   assistant.TranscribeUsecase
-	meeting      assistant.TranscribeUsecase
-	title        assistant.TitleUsecase
-	suggestNames assistant.SuggestSpeakerNamesUsecase
-	translate    assistant.TranslateUsecase
-	speak        assistant.SpeakUsecase
+	respond    assistant.RespondUsecase
+	screen     assistant.AnalyzeScreenUsecase
+	transcribe assistant.TranscribeUsecase
+	meeting    assistant.TranscribeUsecase
+	title      assistant.TitleUsecase
+	translate  assistant.TranslateUsecase
+	speak      assistant.SpeakUsecase
 }
 
 type Response struct {
@@ -99,14 +98,13 @@ func NewWithUsage(record usage.Recorder) *Client {
 	return &Client{
 		usageRecorder: record, cfg: cfg, provider: provider, deepseek: cheap, azure: azure, local: local,
 		textVision: textVision, liveTranscribe: liveTranscribe, meetingTranscribe: meetingTranscribe,
-		respond:      assistant.NewRespondUsecase(textVision, cfg),
-		screen:       assistant.NewAnalyzeScreenUsecase(textVision, cfg),
-		transcribe:   assistant.NewTranscribeUsecase(liveTranscribe, cfg.TranscribeModel),
-		meeting:      assistant.NewTranscribeUsecase(meetingTranscribe, cfg.TranscribeModel),
-		title:        assistant.NewTitleUsecase(textVision, cfg),
-		suggestNames: assistant.NewSuggestSpeakerNamesUsecase(textVision, cfg),
-		translate:    assistant.NewTranslateUsecase(textVision, cfg),
-		speak:        assistant.NewSpeakUsecase(provider, cfg.TTSModel, cfg.TTSVoice),
+		respond:    assistant.NewRespondUsecase(textVision, cfg),
+		screen:     assistant.NewAnalyzeScreenUsecase(textVision, cfg),
+		transcribe: assistant.NewTranscribeUsecase(liveTranscribe, cfg.TranscribeModel),
+		meeting:    assistant.NewTranscribeUsecase(meetingTranscribe, cfg.TranscribeModel),
+		title:      assistant.NewTitleUsecase(textVision, cfg),
+		translate:  assistant.NewTranslateUsecase(textVision, cfg),
+		speak:      assistant.NewSpeakUsecase(provider, cfg.TTSModel, cfg.TTSVoice),
 	}
 }
 
@@ -114,15 +112,6 @@ func NewWithUsage(record usage.Recorder) *Client {
 func (c *Client) Title(ctx context.Context, exchange string) (string, error) {
 	ctx = usage.With(ctx, c.usageRecorder, usage.Summary)
 	return c.title.Execute(ctx, exchange)
-}
-
-// SuggestSpeakerNames reads a meeting transcript (see
-// assistant.SuggestSpeakerNamesUsecase for the token format) and returns
-// real names found in the conversation itself, never invented. Uses
-// whichever provider TextProvider currently names.
-func (c *Client) SuggestSpeakerNames(ctx context.Context, transcript string) (map[string]string, error) {
-	ctx = usage.With(ctx, c.usageRecorder, usage.Names)
-	return c.suggestNames.Execute(ctx, transcript)
 }
 
 // TranslateStream translates what the other person said into Spanish on the
@@ -347,11 +336,11 @@ func (c *Client) Speak(ctx context.Context, text string, speed float64) ([]byte,
 		return c.SpeakAzurePractice(ctx, text, speed)
 	}
 	if c.PracticeVoiceProvider() == providers.Local {
-		speak, err := c.OpenKokoroPractice("es", speed, nil)
+		speak, err := c.OpenKokoroPractice("es", nil)
 		if err != nil {
 			return nil, err
 		}
-		return speak(ctx, text)
+		return speak(ctx, text, speed)
 	}
 	ctx = usage.With(ctx, c.usageRecorder, usage.TTS)
 	return c.speak.Execute(ctx, assistant.SpeakInput{Text: text, Speed: speed})
@@ -425,12 +414,12 @@ func responseFunction(mode string) string {
 }
 
 // OpenKokoroPractice validates and pins the local voice for a Practice session.
-func (c *Client) OpenKokoroPractice(language string, speed float64, note func(string)) (func(context.Context, string) ([]byte, error), error) {
+func (c *Client) OpenKokoroPractice(language string, note func(string)) (func(context.Context, string, float64) ([]byte, error), error) {
 	voice, err := kokoro.Open(language)
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context, text string) ([]byte, error) {
+	return func(ctx context.Context, text string, speed float64) ([]byte, error) {
 		return c.kokoro.Speak(usage.With(ctx, c.usageRecorder, usage.TTS), voice, text, speed, note)
 	}, nil
 }

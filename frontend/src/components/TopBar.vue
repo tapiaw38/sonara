@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { AudioSourceOption } from '../types'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
   view: 'copilot' | 'meeting' | 'practice'
@@ -21,6 +22,7 @@ const emit = defineEmits<{
   (event: 'show-practice'): void
   (event: 'open-settings'): void
   (event: 'open-consumption'): void
+  (event: 'open-consultation'): void
   (event: 'toggle-always-on-top'): void
   (event: 'refresh-audio-sources'): void
   (event: 'select-audio-source', target: string): void
@@ -51,13 +53,17 @@ function chooseMode(id: string) {
   emit('select-mode', id)
 }
 
+const audioButtonEl = ref<HTMLElement | null>(null)
+const audioPopoverEl = ref<HTMLElement | null>(null)
+
+// One listener closes whichever floating panel the click or Escape left.
 function closeModeMenu(event: Event) {
-  if (
-    event instanceof KeyboardEvent
-      ? event.key === 'Escape'
-      : !modeMenuEl.value?.contains(event.target as Node)
-  )
-    modeMenu.value = false
+  const escape = event instanceof KeyboardEvent && event.key === 'Escape'
+  if (event instanceof KeyboardEvent && !escape) return
+  const target = event.target as Node
+  if (escape || !modeMenuEl.value?.contains(target)) modeMenu.value = false
+  if (escape || !(audioButtonEl.value?.contains(target) || audioPopoverEl.value?.contains(target)))
+    showAudioSources.value = false
 }
 onMounted(() => {
   document.addEventListener('pointerdown', closeModeMenu)
@@ -86,8 +92,28 @@ function toggleAudioSources() {
     </div>
     <nav class="product-nav" aria-label="Modo de trabajo">
       <div ref="modeMenuEl" class="nav-copilot" :class="{ active: view === 'copilot' }">
-        <button class="nav-copilot-main" @click="chooseMode(currentMode.id)">
-          Copiloto <span class="nav-mode">{{ currentMode.label }}</span>
+        <button
+          class="nav-copilot-main"
+          title="Copiloto"
+          aria-label="Copiloto"
+          @click="chooseMode(currentMode.id)"
+        >
+          <svg
+            class="nav-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z" />
+            <path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8L19 15Z" />
+          </svg>
+          <span class="nav-mode">{{ currentMode.label }}</span>
         </button>
         <button
           class="nav-copilot-toggle"
@@ -96,7 +122,7 @@ function toggleAudioSources() {
           title="Cambiar modo del copiloto"
           @click="modeMenu = !modeMenu"
         >
-          ▾
+          <AppIcon name="chevron" :size="13" :class="{ open: modeMenu }" />
         </button>
         <div v-if="modeMenu" class="mode-menu" role="menu">
           <button
@@ -111,11 +137,72 @@ function toggleAudioSources() {
           </button>
         </div>
       </div>
-      <button :class="{ active: view === 'meeting' }" @click="emit('show-meeting')">
-        Transcribir
+      <button
+        :class="{ active: view === 'meeting' }"
+        title="Transcribir"
+        aria-label="Transcribir"
+        @click="emit('show-meeting')"
+      >
+        <svg
+          class="nav-icon"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14" />
+        </svg>
       </button>
-      <button :class="{ active: view === 'practice' }" @click="emit('show-practice')">
-        Práctica
+      <button
+        :class="{ active: view === 'practice' }"
+        title="Práctica"
+        aria-label="Práctica"
+        @click="emit('show-practice')"
+      >
+        <svg
+          class="nav-icon"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+        </svg>
+      </button>
+      <!-- An action, not a view: it opens its own window and never shows as
+           the active tab. -->
+      <button
+        class="nav-action"
+        title="Consultar conversaciones"
+        aria-label="Consultar conversaciones"
+        @click="emit('open-consultation')"
+      >
+        <svg
+          class="nav-icon"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
+          <path d="M8.5 11h7M8.5 14.5h4" />
+        </svg>
       </button>
     </nav>
     <div class="meeting-state">
@@ -128,7 +215,7 @@ function toggleAudioSources() {
         aria-label="Configuración"
         @click="emit('open-settings')"
       >
-        ⚙
+        <AppIcon name="settings" :size="15" />
       </button>
       <button
         class="overlay-button"
@@ -136,33 +223,27 @@ function toggleAudioSources() {
         aria-label="Consumo"
         @click="emit('open-consumption')"
       >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <path d="M4 4v16h16M8 16v-4m4 4V8m4 8V5" />
-        </svg>
+        <AppIcon name="chart" :size="15" />
       </button>
       <button
         class="overlay-button"
         :class="{ active: compact }"
         title="Modo compacto"
+        aria-label="Modo compacto"
+        :aria-pressed="compact"
         @click="compact = !compact"
       >
-        ▣
+        <AppIcon :name="compact ? 'expand' : 'compact'" :size="15" />
       </button>
       <button
         class="overlay-button"
         :class="{ active: ghost }"
         title="Modo casi invisible"
+        aria-label="Modo casi invisible"
+        :aria-pressed="ghost"
         @click="ghost = !ghost"
       >
-        ◌
+        <AppIcon name="ghost" :size="15" />
       </button>
       <label v-if="ghost" class="opacity-control" title="Opacidad"
         ><input
@@ -177,11 +258,14 @@ function toggleAudioSources() {
         class="overlay-button"
         :class="{ active: alwaysOnTop }"
         title="Siempre encima"
+        aria-label="Siempre encima"
+        :aria-pressed="alwaysOnTop"
         @click="emit('toggle-always-on-top')"
       >
-        ↥
+        <AppIcon name="pin" :size="15" />
       </button>
       <button
+        ref="audioButtonEl"
         class="overlay-button audio-source-top-control"
         :class="{ guessing: audioGuessing }"
         :title="
@@ -190,12 +274,20 @@ function toggleAudioSources() {
             : 'Fuente de audio'
         "
         aria-label="Elegir fuente de audio"
+        aria-haspopup="dialog"
+        :aria-expanded="showAudioSources"
         @click="toggleAudioSources"
       >
-        ♫
+        <AppIcon name="audio" :size="15" />
       </button>
     </div>
-    <div v-if="showAudioSources" class="audio-source-popover">
+    <div
+      v-if="showAudioSources"
+      ref="audioPopoverEl"
+      class="audio-source-popover"
+      role="dialog"
+      aria-label="Fuente de audio"
+    >
       <label for="audio-source-popover-select">Fuente de audio</label>
       <div class="audio-source-controls">
         <select
@@ -213,7 +305,7 @@ function toggleAudioSources() {
           aria-label="Actualizar fuentes de audio"
           @click="emit('refresh-audio-sources')"
         >
-          ↻
+          <AppIcon name="refresh" :size="13" />
         </button>
       </div>
       <small v-if="audioGuessing" class="audio-source-hint guessing"

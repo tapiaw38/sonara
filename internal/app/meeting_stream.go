@@ -12,10 +12,12 @@ import (
 )
 
 // meetingStream sends one track's audio to streaming transcription (OpenAI or Azure)
-// while it is recorded, so words show up as they are spoken ("meeting:partial")
-// instead of a block at a time. The block cutter still decides where a block
-// ends: that is the commit, and the committed text is stored exactly like an
-// uploaded block's. Any streaming failure hands its blocks back to the upload
+// while it is recorded. The server only transcribes a block once it is
+// committed, and the block cutter decides where a block ends: that commit is
+// when text starts arriving ("meeting:partial"), and the committed text is
+// stored exactly like an uploaded block's. The audio is already uploaded by
+// then, so the text follows within a second of the cut; the block's length is
+// the wait, which is why streaming uses shorter blocks (BlockCutter.ForStreaming). Any streaming failure hands its blocks back to the upload
 // path (enqueueBlock), so a broken connection costs latency, never text.
 type meetingStream struct {
 	a       *App

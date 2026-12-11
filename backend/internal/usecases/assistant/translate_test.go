@@ -58,3 +58,12 @@ func TestTranslateWithoutDeltaUsesBufferedResponse(t *testing.T) {
 		t.Fatalf("translation=%q model=%q prompt=%q err=%v", got, gw.model, gw.prompt, err)
 	}
 }
+
+type fakeResponder struct {
+	text string
+	err  error
+}
+
+func (f *fakeResponder) Respond(context.Context, domain.Request, string, string) (string, error) {
+	return f.text, f.err
+}

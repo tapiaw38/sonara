@@ -14,15 +14,20 @@ import (
 	"sonara/internal/meetbridge"
 	"sonara/internal/pipewire"
 	"sonara/internal/storage"
+	"sonara/internal/winctl"
 )
 
 // App struct
 type App struct {
-	ctx               context.Context
-	backend           *sonaraBackend.Client
-	mu                sync.RWMutex
-	meetSpeaking      meetbridge.Tracker     // who Google Meet shows speaking
-	echoCanceller     pipewire.EchoCanceller // while practicing, so you can talk over the interviewer
+	ctx              context.Context
+	requestedSession string // most recent --open target, consumed by the frontend
+	backend          *sonaraBackend.Client
+	mu               sync.RWMutex
+	meetSpeaking     meetbridge.Tracker     // who Google Meet shows speaking
+	echoCanceller    pipewire.EchoCanceller // while practicing, so you can talk over the interviewer
+	// meetingEcho keeps the speakers out of a meeting's microphone track. Its
+	// own node, so the copilot stopping its canceller never cuts a recording.
+	meetingEcho       pipewire.EchoCanceller
 	segmentOnce       sync.Once
 	segments          chan meetSegment
 	voiceContext      context.Context
@@ -39,27 +44,30 @@ type App struct {
 	preferredAudioApp   string
 	// audioGuessing and audioCandidates let the UI warn that the current
 	// source is a heuristic pick, not a confident match: see audioTarget.
-	audioGuessing       bool
-	audioCandidates     int
-	store               *storage.Store
-	listening           bool
-	sessionHistory      []storage.Message
-	sessionProfile      storage.SessionProfile
-	assistantMode       string
-	latestVisualContext string
-	listenerCancel      context.CancelFunc
-	transcript          string
-	listenStatus        string
-	voiceReply          string
-	voiceSequence       uint64
-	streaming           bool
-	manualSend          bool
-	pendingAudio        []byte
-	audioLevel          float64
-	audioLanguage       string
-	translation         string
-	overlayMu           sync.Mutex // serialize compositor commands across toggles
-	floatedForOverlay   bool
+	audioGuessing         bool
+	audioCandidates       int
+	store                 *storage.Store
+	listening             bool
+	sessionHistory        []storage.Message
+	sessionProfile        storage.SessionProfile
+	assistantMode         string
+	latestVisualContext   string
+	listenerCancel        context.CancelFunc
+	transcript            string
+	transcriptFinal       bool
+	listenStatus          string
+	voiceReply            string
+	voiceReplyTranslation string
+	voiceReplyLines       []sonaraBackend.TranslationLine
+	voiceSequence         uint64
+	streaming             bool
+	manualSend            bool
+	pendingAudio          []byte
+	audioLevel            float64
+	audioLanguage         string
+	translation           string
+	translationLines      []sonaraBackend.TranslationLine
+	overlay               winctl.Overlay // "always on top" through the compositor
 	// Meeting transcription state, independent of the copilot's listening.
 	meeting       *meetingRun
 	preferredMic  string
@@ -92,8 +100,6 @@ type App struct {
 	// voiceRetractions counts replies taken back (speculation that did not
 	// hold); the UI drops the message it started for each one.
 	voiceRetractions uint64
-	// suggestNamesHook is the test seam for name_suggestions.go's backend call.
-	suggestNamesHook func(ctx context.Context, transcript string) (map[string]string, error)
 	// microphonesHook is the test seam for Microphones(), so SetMicrophone can
 	// be tested end to end without a real pw-dump call.
 	microphonesHook func(ctx context.Context) ([]pipewire.Source, error)
@@ -107,7 +113,8 @@ func NewApp() *App {
 		sessionID:    newSessionID(),
 		segments:     make(chan meetSegment, meetQueuedSegments),
 		voiceContext: ctx, voiceCancel: cancel,
-		diarizer: diarize.NewService(diarize.NewGemini(nil, diarize.GeminiBaseURL)),
+		diarizer:    diarize.NewService(diarize.NewGemini(nil, diarize.GeminiBaseURL)),
+		meetingEcho: pipewire.EchoCanceller{Name: "sonara-aec-meeting"},
 	}
 }
 
@@ -208,6 +215,7 @@ func (a *App) startup(ctx context.Context) {
 			if err := a.backend.SetMeetingProvider(chosen.MeetingProvider); err != nil {
 				logf("stored meeting provider rejected: %v", err)
 			}
+			a.diarizer.SetEngine(chosen.Diarization)
 			a.mu.Lock()
 			a.liveStreaming = chosen.LiveMode == liveModeStream
 			a.mu.Unlock()
@@ -234,6 +242,7 @@ func (a *App) shutdown(context.Context) {
 	a.stopMeetingAndWait(15 * time.Second)
 	a.StopPractice()
 	a.echoCanceller.Stop()
+	a.meetingEcho.Stop()
 	if a.backend != nil {
 		a.backend.Close()
 	}

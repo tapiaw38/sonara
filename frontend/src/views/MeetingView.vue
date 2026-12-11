@@ -15,11 +15,15 @@ import {
   SetMeetingPeople,
   SetMicrophone,
   StartMeetingTranscript,
+  ResumeMeetingTranscript,
   StopMeetingTranscript,
-  SuggestMeetingSpeakerNames,
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { usePanelResize } from '../composables/usePanelResize'
+import CaptureButton from '../components/CaptureButton.vue'
+import ResumeCard from '../components/ResumeCard.vue'
+import type { SessionRow } from '../types'
+import AppIcon from '../components/AppIcon.vue'
 
 type Segment = {
   id: number
@@ -58,11 +62,18 @@ type Mic = { target: string; label: string; running: boolean; app: string }
 type SpeakerRef = { track: string; speakerKey: string }
 
 // sessionId is the saved meeting to show; empty means none picked yet.
-const props = defineProps<{ sessionId: string; audioLanguage: string }>()
+const props = defineProps<{
+  sessionId: string
+  audioLanguage: string
+  // The last meeting worth continuing, offered while nothing is open.
+  recent?: SessionRow
+}>()
 const emit = defineEmits<{
   (event: 'sessions-changed'): void
   (event: 'opened', id: string): void
   (event: 'set-audio-language', language: string): void
+  (event: 'live-state', state: string): void
+  (event: 'live-status', status: { state: string; sessionId: string; elapsedMs: number }): void
 }>()
 
 const status = ref<Status>({
@@ -89,11 +100,6 @@ const list = ref<HTMLElement | null>(null)
 const editing = ref<SpeakerRef | null>(null)
 const draftName = ref('')
 const tick = ref(0)
-// Suggestions are never applied automatically: each one needs a click to
-// accept, same principle as every other rename in this panel.
-const suggestions = ref<Record<string, string>>({})
-const suggesting = ref(false)
-const suggestMessage = ref('')
 // Phase 3: a voluntary voice sample, used to clear echoes of the user's own
 // voice from the meeting_output track. Off until one is recorded.
 const hasVoiceSample = ref(false)
@@ -109,6 +115,21 @@ const shownIsLive = computed(
     !!view.value &&
     view.value.sessionId === status.value.sessionId &&
     status.value.state !== 'idle',
+)
+const liveText = computed(() => {
+  if (!shownIsLive.value) return 'En pausa'
+  return processing.value ? 'Procesando' : 'Grabando'
+})
+const diarizeNoteShown = computed(
+  () =>
+    status.value.diarizeEnabled &&
+    !!status.value.diarizeNote &&
+    !!view.value &&
+    status.value.diarizeSessionId === view.value.sessionId,
+)
+const hasAlerts = computed(
+  () =>
+    !!status.value.message || !!status.value.failed || diarizeNoteShown.value || !!message.value,
 )
 const providerLabels: Record<string, string> = {
   deepseek: 'DeepSeek',
@@ -149,10 +170,18 @@ const presentSpeakers = computed<SpeakerRef[]>(() => {
 // above and the names in the transcript.
 const speakerPalette = ['#86d6b0', '#c2a8ff', '#f2b880', '#7cc4f2', '#f28aa8', '#d8d27a']
 function speakerColor(track: string, speakerKey = '') {
-  const index = presentSpeakers.value.findIndex(
-    (ref) => ref.track === track && ref.speakerKey === speakerKey,
-  )
-  return speakerPalette[Math.max(index, 0) % speakerPalette.length]
+  const refs = presentSpeakers.value
+  let index = refs.findIndex((ref) => ref.track === track && ref.speakerKey === speakerKey)
+  // Live partials carry no speaker key: borrow the first speaker of the same
+  // track, else take the next palette slot not used by a saved speaker.
+  if (index < 0) index = refs.findIndex((ref) => ref.track === track)
+  if (index < 0) {
+    const pending = partialRows.value
+      .map(([t]) => t)
+      .filter((t) => !refs.some((r) => r.track === t))
+    index = refs.length + Math.max(pending.indexOf(track), 0)
+  }
+  return speakerPalette[index % speakerPalette.length]
 }
 
 // Chat-style: name and time only when the speaker changes or after a pause,
@@ -279,9 +308,7 @@ async function chooseMic(target: string) {
 }
 
 async function load(id: string) {
-  suggestions.value = {}
   partials.value = {}
-  suggestMessage.value = ''
   if (!id) {
     view.value = null
     return
@@ -313,6 +340,8 @@ function applyStatus(next: Status) {
   const wasBusy = status.value.state !== 'idle'
   status.value = next
   statusAt.value = Date.now()
+  emit('live-state', next.state)
+  emit('live-status', { state: next.state, sessionId: next.sessionId, elapsedMs: next.elapsedMs })
   if (wasBusy && next.state === 'idle') {
     emit('sessions-changed')
     void refreshSpeakers()
@@ -339,11 +368,22 @@ function upsert(segment: Segment) {
   void scrollToEnd()
 }
 
-async function start() {
+// With a saved meeting open, ▶ continues it; otherwise, and always from the
+// sidebar's "Nueva transcripción", it starts a new one.
+const resumable = computed(() => !!view.value && status.value.state === 'idle')
+async function start(fresh = false) {
+  await begin(!fresh && resumable.value ? view.value!.sessionId : '')
+}
+
+// begin continues resumeID, or starts a new meeting when it is empty.
+async function begin(resumeID: string) {
+  if (busy.value) return
   busy.value = true
   message.value = ''
   try {
-    const next = (await StartMeetingTranscript()) as Status
+    const next = (
+      resumeID ? await ResumeMeetingTranscript(resumeID) : await StartMeetingTranscript()
+    ) as Status
     applyStatus(next)
     emit('opened', next.sessionId)
     emit('sessions-changed')
@@ -359,13 +399,29 @@ async function stop() {
   applyStatus((await StopMeetingTranscript()) as Status)
 }
 
-async function exportTxt() {
-  if (!view.value) return
+// The sidebar's "Nueva transcripción" starts the same way as the button here.
+defineExpose({ start: () => start(true), resume: (id: string) => begin(id) })
+
+// The summary at the end is written by the model, so exporting takes a few
+// seconds; the button says so meanwhile.
+const exportMenu = ref(false)
+const exporting = ref(false)
+// Closes when focus leaves the button and its options, i.e. a click elsewhere.
+function closeExportMenu(event: FocusEvent) {
+  const menu = event.currentTarget as HTMLElement
+  if (!menu.contains(event.relatedTarget as Node | null)) exportMenu.value = false
+}
+async function exportAs(format: 'txt' | 'md') {
+  exportMenu.value = false
+  if (!view.value || exporting.value) return
+  exporting.value = true
   try {
-    const path = await ExportMeetingTranscript(view.value.sessionId)
+    const path = await ExportMeetingTranscript(view.value.sessionId, format)
     message.value = path ? `Exportado en ${path}` : ''
   } catch (error) {
     message.value = String(error)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -385,45 +441,6 @@ async function retry() {
 function editName(ref: SpeakerRef) {
   editing.value = ref
   draftName.value = speaker(ref.track, ref.speakerKey)
-}
-
-async function suggestNames() {
-  if (!view.value) return
-  suggesting.value = true
-  suggestMessage.value = ''
-  try {
-    suggestions.value = await SuggestMeetingSpeakerNames(view.value.sessionId)
-    if (!Object.keys(suggestions.value).length)
-      suggestMessage.value = 'No se encontraron nombres mencionados en la conversación.'
-  } catch (error) {
-    suggestMessage.value = String(error)
-  } finally {
-    suggesting.value = false
-  }
-}
-
-async function acceptSuggestion(speakerKey: string) {
-  const name = suggestions.value[speakerKey]
-  const rest = { ...suggestions.value }
-  delete rest[speakerKey]
-  suggestions.value = rest
-  if (!view.value || !name) return
-  try {
-    view.value.speakers = await RenameMeetingSpeaker(
-      view.value.sessionId,
-      'meeting_output',
-      speakerKey,
-      name,
-    )
-  } catch (error) {
-    message.value = String(error)
-  }
-}
-
-function dismissSuggestion(speakerKey: string) {
-  const rest = { ...suggestions.value }
-  delete rest[speakerKey]
-  suggestions.value = rest
 }
 
 async function saveName() {
@@ -454,10 +471,10 @@ const partialRows = computed(() =>
 )
 
 onMounted(async () => {
+  applyStatus((await MeetingTranscriptStatus()) as Status)
   await refreshMics()
   hasVoiceSample.value = await HasVoiceSample().catch(() => false)
   people.value = await MeetingPeople().catch(() => 0)
-  applyStatus((await MeetingTranscriptStatus()) as Status)
   offStatus = EventsOn('meeting:status', (next: Status) => applyStatus(next))
   offSegment = EventsOn('meeting:segment', (event: { sessionId: string; segment: Segment }) => {
     if (event.sessionId !== view.value?.sessionId) return
@@ -504,31 +521,43 @@ watch(
     <div class="content-header">
       <div>
         <p class="eyebrow">
-          TRANSCRIBIR · {{ shownIsLive ? 'EN CURSO' : view ? 'REUNIÓN GUARDADA' : 'NUEVA' }}
+          TRANSCRIBIR ·
+          {{
+            shownIsLive
+              ? 'EN CURSO'
+              : view
+                ? resumable
+                  ? 'REUNIÓN GUARDADA · ▶ CONTINÚA'
+                  : 'REUNIÓN GUARDADA'
+                : 'NUEVA'
+          }}
         </p>
         <h1>
           {{ view ? `Reunión · ${sessionDate(view.startedAt)}` : 'Transcripción de reunión' }}
         </h1>
         <p class="workspace-subtitle">Quién habla y qué dijo, línea por línea.</p>
       </div>
+      <div class="content-actions">
+        <CaptureButton
+          size="lg"
+          :live="recording"
+          :busy="busy || processing"
+          :disabled="!recording && !canStart"
+          :start-label="resumable ? 'Continuar esta reunión' : 'Iniciar transcripción'"
+          stop-label="Detener transcripción"
+          :busy-label="processing ? 'Terminando de transcribir lo grabado…' : 'Iniciando…'"
+          :reason="selectedMicAvailable ? undefined : 'Elegí un micrófono en Ajustes para empezar'"
+          @toggle="recording ? stop() : start()"
+        />
+      </div>
     </div>
     <div class="meeting-controls" :class="{ 'setup-open': setupOpen }">
       <div class="meeting-toolbar">
-        <button
-          v-if="!recording && !processing"
-          class="record-button"
-          :disabled="!canStart"
-          @click="start"
-        >
-          <span>●</span>{{ busy ? 'Iniciando…' : 'Iniciar transcripción' }}
-        </button>
-        <button v-else class="record-button stop" :disabled="processing" @click="stop">
-          <span>■</span>{{ processing ? 'Procesando…' : 'Detener transcripción' }}
-        </button>
         <div class="capture-summary">
           <span :title="selectedMicLabel">{{ selectedMicLabel }}</span>
           <span>{{ audioLanguage === 'en' ? 'English' : 'Español' }}</span>
           <span>{{ providerLabel }}</span>
+          <span v-if="!status.diarizeEnabled">sin separación</span>
         </div>
         <button
           class="meeting-secondary setup-toggle"
@@ -536,7 +565,7 @@ watch(
           aria-controls="meeting-setup"
           @click="setupOpen = !setupOpen"
         >
-          Ajustes <span aria-hidden="true">{{ setupOpen ? '▴' : '▾' }}</span>
+          Ajustes <AppIcon name="chevron" :size="12" :class="{ flipped: setupOpen }" />
         </button>
       </div>
       <div
@@ -572,7 +601,7 @@ watch(
                 :disabled="recording"
                 @click="refreshMics"
               >
-                ↻
+                <AppIcon name="refresh" :size="13" />
               </button>
             </div>
           </div>
@@ -644,36 +673,18 @@ watch(
             sampleMessage
           }}</small>
         </details>
+        <p v-if="!status.diarizeEnabled" class="meeting-note">
+          Separación de participantes desactivada. Requiere sherpa-onnx o una clave de Gemini.
+        </p>
         <p
           class="meeting-note"
-          title="Graba tu micrófono y el audio de la reunión (Teams o navegador, fuente elegida en ♫)."
+          title="Graba tu micrófono y el audio de la reunión (Teams o navegador, fuente elegida con el botón de audio de la barra superior)."
         >
           El audio no se guarda. Avisá que estás transcribiendo.
         </p>
       </section>
-      <div v-if="Object.keys(suggestions).length" class="name-suggestions" role="status">
-        <span>Se mencionaron estos nombres en la conversación:</span>
-        <span v-for="(name, key) in suggestions" :key="key" class="suggestion-chip">
-          {{ speaker('meeting_output', key) }} → <strong>{{ name }}</strong>
-          <button title="Usar este nombre" @click="acceptSuggestion(key)">Aplicar</button>
-          <button title="Descartar" @click="dismissSuggestion(key)">×</button>
-        </span>
-      </div>
-      <small v-if="suggestMessage" class="meeting-message" role="status">{{
-        suggestMessage
-      }}</small>
-      <div v-if="!status.diarizeEnabled" class="meeting-warning" role="status">
-        Separación de participantes desactivada. Requiere sherpa-onnx o una clave de Gemini.
-      </div>
-      <div
-        v-else-if="status.diarizeNote && view && status.diarizeSessionId === view.sessionId"
-        class="meeting-warning"
-        role="status"
-      >
-        {{ status.diarizeNote }}
-      </div>
       <div v-if="status.state !== 'idle'" class="track-status" role="status">
-        <span class="rec-dot" :class="{ live: recording }"></span><strong>{{ elapsed }}</strong>
+        <span class="rec-dot" :class="{ live: recording }"></span>
         <span
           >Tu micrófono:
           <em :class="status.microphoneState">{{ trackLabel(status.microphoneState) }}</em></span
@@ -687,12 +698,17 @@ watch(
         <span v-if="status.pending">En cola: {{ status.pending }}</span>
         <span v-if="processing">Terminando de transcribir lo grabado…</span>
       </div>
-      <div v-if="status.message" class="meeting-warning" role="alert">{{ status.message }}</div>
-      <div v-if="status.failed" class="meeting-warning" role="alert">
-        {{ status.failed }} fragmento(s) no se pudieron transcribir y quedan marcados.
-        <button class="meeting-secondary" @click="retry">Reintentar</button>
+      <div v-if="hasAlerts" class="meeting-alerts">
+        <div v-if="status.message" class="meeting-warning" role="alert">{{ status.message }}</div>
+        <div v-if="status.failed" class="meeting-warning" role="alert">
+          {{ status.failed }} fragmento(s) no se pudieron transcribir y quedan marcados.
+          <button class="meeting-secondary" @click="retry">Reintentar</button>
+        </div>
+        <div v-if="diarizeNoteShown" class="meeting-warning" role="status">
+          {{ status.diarizeNote }}
+        </div>
+        <small v-if="message" class="meeting-message" role="status">{{ message }}</small>
       </div>
-      <small v-if="message" class="meeting-message" role="status">{{ message }}</small>
     </div>
 
     <section
@@ -702,6 +718,13 @@ watch(
     >
       <div class="panel-heading transcript-heading">
         <span>Transcripción</span>
+        <span
+          class="live-label"
+          :class="{ 'is-live': shownIsLive && recording, 'is-busy': shownIsLive && processing }"
+          role="status"
+        >
+          <i></i>{{ liveText }}<template v-if="shownIsLive"> · {{ elapsed }}</template>
+        </span>
         <span v-if="view" class="speaker-names">
           <template v-for="ref in presentSpeakers" :key="ref.track + ':' + ref.speakerKey">
             <input
@@ -721,15 +744,30 @@ watch(
               :title="'Cambiar nombre de ' + speaker(ref.track, ref.speakerKey)"
               @click="editName(ref)"
             >
-              {{ speaker(ref.track, ref.speakerKey) }} ✎
+              {{ speaker(ref.track, ref.speakerKey) }} <AppIcon name="pencil" :size="11" />
             </button>
           </template>
         </span>
         <div v-if="view?.segments.length" class="transcript-actions">
-          <button class="meeting-secondary" @click="exportTxt">Exportar .txt</button>
-          <button class="meeting-secondary" :disabled="suggesting" @click="suggestNames">
-            {{ suggesting ? 'Buscando nombres…' : 'Sugerir nombres' }}
-          </button>
+          <span class="export-menu" @focusout="closeExportMenu" @keydown.esc="exportMenu = false">
+            <button
+              class="meeting-secondary"
+              :disabled="exporting"
+              :aria-expanded="exportMenu"
+              aria-haspopup="menu"
+              @click="exportMenu = !exportMenu"
+            >
+              {{ exporting ? 'Exportando…' : 'Exportar' }} <AppIcon name="chevron" :size="12" />
+            </button>
+            <span v-if="exportMenu" class="export-options" role="menu">
+              <button role="menuitem" @click="exportAs('txt')">
+                <strong>Texto</strong><small>.txt, para cualquier editor</small>
+              </button>
+              <button role="menuitem" @click="exportAs('md')">
+                <strong>Markdown</strong><small>.md, con títulos y hablantes en negrita</small>
+              </button>
+            </span>
+          </span>
         </div>
       </div>
       <div v-if="view && (view.segments.length || partialRows.length)" ref="list" class="segments">
@@ -744,9 +782,11 @@ watch(
             <p>{{ segment.text }}</p>
           </div>
           <p v-else-if="segment.status === 'echo'" class="segment echo">
-            <time>{{ clock(segment.startMs) }}</time><span
-              >Eco de tu propia voz, omitido como duplicado.</span
-            >
+            <time>{{ clock(segment.startMs) }}</time><span>{{
+              segment.track === 'microphone'
+                ? 'Voz de los parlantes captada por tu micrófono, omitida como duplicado.'
+                : 'Eco de tu propia voz, omitido como duplicado.'
+            }}</span>
           </p>
           <p v-else class="segment gap" :class="segment.status">
             <time>{{ clock(segment.startMs) }}–{{ clock(segment.endMs) }}</time>
@@ -769,13 +809,18 @@ watch(
         </div>
       </div>
       <div v-else class="empty-state">
-        <span class="empty-icon">✦</span>
+        <span class="empty-icon" aria-hidden="true"><AppIcon name="sparkle" :size="22" /></span>
         <p v-if="shownIsLive">Escuchando… el texto aparece mientras hablan.</p>
         <p v-else-if="view">Esta reunión no tiene texto guardado.</p>
-        <p v-else>
-          Elegí un micrófono e iniciá la transcripción, o abrí una reunión guardada desde la barra
-          lateral.
-        </p>
+        <template v-else>
+          <p>Tocá ▶ para empezar una reunión nueva, o abrí una guardada desde la barra lateral.</p>
+          <ResumeCard
+            v-if="recent && status.state === 'idle'"
+            :row="recent"
+            :disabled="!canStart"
+            @continue="begin"
+          />
+        </template>
       </div>
       <div
         class="panel-resizer"
@@ -807,7 +852,7 @@ watch(
   padding: 6px 10px;
   display: grid;
   gap: 6px;
-  border: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border: 1px solid rgb(41 45 53 / var(--surface-opacity));
   border-radius: 9px;
   background: rgb(19 20 27 / calc(0.9 * var(--surface-opacity)));
 }
@@ -828,7 +873,7 @@ watch(
   align-items: center;
   gap: 8px;
   color: #a7a9b5;
-  font-size: 11px;
+  font-size: 12px;
 }
 .capture-summary span {
   white-space: nowrap;
@@ -859,12 +904,15 @@ watch(
 #meeting-language {
   min-width: 0;
   flex: 1;
-  padding: 6px 8px;
-  border: 1px solid #34313f;
-  border-radius: 6px;
-  color: #ddd;
-  background: #17171f;
-  font-size: 12px;
+  padding: 9px 32px 9px 10px;
+  border: 1px solid var(--line-input);
+  border-radius: 8px;
+  color: var(--text-strong);
+  background: var(--surface-input)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23858b95' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 11px center;
+  appearance: none;
+  font-size: 13px;
 }
 #meeting-people,
 #meeting-language {
@@ -885,8 +933,11 @@ watch(
 .field > label,
 .field-label {
   color: #9b9daa;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.02em;
+}
+.sample-actions .meeting-secondary {
+  padding: 5px 9px;
 }
 .sample-actions {
   display: flex;
@@ -895,34 +946,35 @@ watch(
   flex-wrap: wrap;
   min-height: 30px;
 }
-.sample-actions .track-status {
+.track-status {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 16px;
   align-items: center;
-  color: #8d8f9d;
+  color: var(--text-muted);
   font:
-    11px 'DM Mono',
+    12px 'DM Mono',
     monospace;
 }
 .track-status strong {
-  color: #d7d8e0;
+  color: var(--text-strong);
   font-weight: 500;
 }
 .track-status em {
   font-style: normal;
-  color: #86d6b0;
+  color: var(--live);
 }
 .track-status em.missing,
 .track-status em.error,
 .track-status em.reconnecting {
-  color: #eed39a;
+  color: var(--warn);
 }
 .rec-dot {
+  display: inline-block;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #626471;
+  background: var(--text-dim);
 }
 .rec-dot.live {
   background: #e0687e;
@@ -933,6 +985,25 @@ watch(
     opacity: 0.35;
   }
 }
+.meeting-alerts {
+  display: grid;
+  gap: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.live-label.is-busy {
+  color: var(--warn);
+}
+.live-label.is-busy i {
+  background: var(--warn);
+}
+.meeting > .content-header h1,
+.meeting > .content-header .workspace-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .meeting-warning {
   padding: 8px 10px;
   display: flex;
@@ -941,57 +1012,50 @@ watch(
   justify-content: space-between;
   border-radius: 6px;
   border: 1px solid rgb(122 103 60 / var(--surface-opacity));
-  color: #eed39a;
+  color: var(--warn);
   background: rgb(57 44 32 / var(--surface-opacity));
-  font-size: 11px;
+  font-size: 12px;
 }
 .meeting-message {
-  color: #a99dba;
-  font-size: 11px;
+  color: var(--text-tinted);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
-.name-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 9px 11px;
-  border-radius: 7px;
-  border: 1px solid rgb(62 126 108 / var(--surface-opacity));
-  background: rgb(20 40 34 / var(--surface-opacity));
-  color: #a9c9bd;
-  font-size: 10px;
+.export-menu {
+  position: relative;
 }
-.suggestion-chip {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: rgb(14 26 22 / var(--surface-opacity));
+.export-options {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 250px;
+  padding: 5px;
+  display: grid;
+  gap: 2px;
+  border: 1px solid var(--line-input);
+  border-radius: 9px;
+  background: var(--surface-1);
+  box-shadow: 0 16px 40px #000a;
 }
-.suggestion-chip strong {
-  color: #b9f2df;
+.export-options button {
+  padding: 8px 10px;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border-radius: 6px;
+  background: transparent;
 }
-.suggestion-chip button {
-  padding: 2px 7px;
-  border-radius: 4px;
-  color: #0c1e18;
-  background: rgb(98 215 179 / var(--surface-opacity));
-  font-size: 9px;
-  font-weight: 700;
-  transition: background 0.15s ease;
+.export-options button:hover {
+  background: var(--surface-2);
 }
-.suggestion-chip button:hover {
-  background: rgb(118 230 196 / var(--surface-opacity));
+.export-options strong {
+  color: var(--text-strong);
+  font-size: 12px;
 }
-.suggestion-chip button[title='Descartar'] {
-  color: #d7dce0;
-  background: rgb(44 48 54 / var(--surface-opacity));
-  font-weight: 400;
-}
-.suggestion-chip button[title='Descartar']:hover {
-  background: rgb(58 63 70 / var(--surface-opacity));
+.export-options small {
+  color: var(--text-hint);
+  font-size: 11px;
 }
 .meeting-transcript {
   min-height: 300px;
@@ -1009,9 +1073,9 @@ watch(
   border-radius: 5px;
   outline: none;
   color: #eee;
-  background: #101016;
+  background: var(--surface-input);
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
 }
 .segments {
@@ -1033,13 +1097,13 @@ watch(
   margin-top: 4px;
 }
 .turn.partial p {
-  color: #8d8f9d;
+  color: var(--text-muted);
   font-style: italic;
 }
 .turn.partial p::after {
   content: '▍';
   margin-left: 2px;
-  color: #62d7b3;
+  color: var(--accent-strong);
   animation: rec-blink 1s steps(1) infinite;
 }
 .turn-head {
@@ -1049,13 +1113,13 @@ watch(
   margin-bottom: 2px;
 }
 .turn-head strong {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .turn-head time {
-  color: #626471;
+  color: var(--text-dim);
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
 }
 .turn p {
@@ -1069,16 +1133,16 @@ watch(
   display: grid;
   gap: 9px;
   padding-top: 8px;
-  border-top: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-top: 1px solid rgb(41 45 53 / var(--surface-opacity));
 }
 .speaker-setup {
-  border-top: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-top: 1px solid rgb(41 45 53 / var(--surface-opacity));
   padding-top: 8px;
 }
 .speaker-setup summary {
   cursor: pointer;
   color: #c9cad3;
-  font-size: 12px;
+  font-size: 13px;
 }
 .speaker-setup-grid {
   display: grid;
@@ -1115,33 +1179,33 @@ watch(
   display: grid;
   grid-template-columns: 62px 96px minmax(0, 1fr);
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .segment time {
-  color: #626471;
+  color: var(--text-dim);
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
   padding-top: 2px;
 }
 .segment strong {
-  color: #86d6b0;
+  color: var(--live);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .segment.meeting_output strong {
-  color: #c2a8ff;
+  color: var(--accent-pale);
 }
 .segment span {
   color: #d4d5dc;
 }
 .segment.gap {
   grid-template-columns: 130px minmax(0, 1fr);
-  color: #8d8f9d;
+  color: var(--text-muted);
   font-style: italic;
 }
 .segment.gap span {
@@ -1149,7 +1213,7 @@ watch(
 }
 .segment.echo {
   grid-template-columns: 62px minmax(0, 1fr);
-  color: #7c8089;
+  color: var(--text-hint);
   font-style: italic;
   opacity: 0.75;
 }

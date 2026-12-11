@@ -2,6 +2,7 @@ package meeting
 
 import (
 	"encoding/binary"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,17 +115,78 @@ func TestFormatTranscript(t *testing.T) {
 	}
 }
 
-func TestNameInferenceTranscript(t *testing.T) {
-	segments := []storage.TranscriptSegment{
-		{Track: storage.TrackMicrophone, Status: storage.SegmentOK, Text: "Hola Pedro"},
-		{Track: storage.TrackOutput, Status: storage.SegmentOK, SpeakerKey: "spk_0", Text: "Hola, soy Pedro"},
-		{Track: storage.TrackOutput, Status: storage.SegmentOK, SpeakerKey: "", Text: "sin diarizar todavía"},
-		{Track: storage.TrackOutput, Status: storage.SegmentFailed, SpeakerKey: "spk_0", Text: ""},
-		{Track: storage.TrackOutput, Status: storage.SegmentOK, SpeakerKey: "spk_1", Text: "   "}, // blank text, must be skipped
-	}
-	got := NameInferenceTranscript(segments)
-	want := "Yo: Hola Pedro\nspk_0: Hola, soy Pedro\ngenerico: sin diarizar todavía\n"
+func TestFormatMarkdown(t *testing.T) {
+	started := time.Date(2026, 11, 16, 10, 30, 0, 0, time.UTC)
+	got := FormatMarkdown(started, "es", []storage.TranscriptSegment{
+		{Track: storage.TrackMicrophone, StartMS: 12000, Text: "Buenos días.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 16000, Text: "Sí.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 3_725_000, EndMS: 3_745_000, Status: storage.SegmentFailed},
+	}, map[string]string{storage.TrackMicrophone: "Yo", storage.TrackOutput: "Ana"})
+	want := "# Reunión · 2026-11-16 10:30\n\n- **Idioma:** español\n\n## Transcripción\n\n" +
+		"**[00:00:12] Yo:** Buenos días.\n\n" +
+		"**[00:00:16] Ana:** Sí.\n\n" +
+		"_[01:02:05–01:02:25] Sin transcribir: falló la transcripción, Ana._\n\n"
 	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+		t.Errorf("markdown mismatch:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestFormatMarkdownJoinsOneSpeakersLines(t *testing.T) {
+	started := time.Date(2026, 11, 16, 10, 30, 0, 0, time.UTC)
+	got := FormatMarkdown(started, "es", []storage.TranscriptSegment{
+		{Track: storage.TrackOutput, StartMS: 0, Text: "Primero.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 3000, Text: " Segundo. ", Status: storage.SegmentOK},
+		{Track: storage.TrackMicrophone, StartMS: 6000, Text: "Respuesta.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 9000, Text: "Tercero.", Status: storage.SegmentOK},
+	}, map[string]string{storage.TrackMicrophone: "Yo", storage.TrackOutput: "Ana"})
+	if !strings.Contains(got, "**[00:00:00] Ana:** Primero. Segundo.\n\n**[00:00:06] Yo:** Respuesta.\n\n**[00:00:09] Ana:** Tercero.\n\n") {
+		t.Errorf("one paragraph per turn expected:\n%s", got)
+	}
+	// A monologue breaks every minute.
+	long := FormatMarkdown(started, "es", []storage.TranscriptSegment{
+		{Track: storage.TrackOutput, StartMS: 0, Text: "A.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 30_000, Text: "B.", Status: storage.SegmentOK},
+		{Track: storage.TrackOutput, StartMS: 61_000, Text: "C.", Status: storage.SegmentOK},
+	}, map[string]string{storage.TrackOutput: "Ana"})
+	if !strings.Contains(long, "**[00:00:00] Ana:** A. B.\n\n**[00:01:01] Ana:** C.\n\n") {
+		t.Errorf("a monologue must break every minute:\n%s", long)
+	}
+}
+
+// Streaming only transcribes a block once it is committed, so it cuts sooner:
+// a pause after 1.5s, and never more than 4s of continuous speech.
+func TestBlockCutterStreamingCutsSooner(t *testing.T) {
+	cutter := NewBlockCutter(storage.TrackMicrophone, nil)
+	cutter.ForStreaming()
+	cutter.ambient.Observe(0)
+	var blocks []Block
+	// 2s of speech, then a pause: cut after 0.3s of quiet, at 2.3s.
+	for i := 0; i < 30; i++ {
+		amp := int16(8000)
+		if i >= 20 {
+			amp = 0
+		}
+		if block, ok := cutter.Add(tone(amp), int64(i)*FrameMS); ok {
+			blocks = append(blocks, block)
+		}
+	}
+	if len(blocks) != 1 || blocks[0].EndMS != 23*FrameMS {
+		t.Fatalf("pause cut: %+v", blocks)
+	}
+	cutter = NewBlockCutter(storage.TrackOutput, nil)
+	cutter.ForStreaming()
+	cutter.ambient.Observe(0)
+	cuts, total := 0, 0
+	for i := 0; i < 200; i++ {
+		if block, ok := cutter.Add(tone(8000), int64(i)*FrameMS); ok {
+			cuts++
+			total += len(block.PCM) / audio.FrameBytes
+			if block.EndMS-block.StartMS != 40*FrameMS {
+				t.Fatalf("continuous speech block of %dms, want 4000", block.EndMS-block.StartMS)
+			}
+		}
+	}
+	if cuts != 5 || total != 200 {
+		t.Errorf("continuous speech: %d cuts, %d frames; want 5 and 200", cuts, total)
 	}
 }

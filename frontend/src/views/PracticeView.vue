@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { PracticeRealtime, StopPractice } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
-import PracticeTurnText from '../components/PracticeTurnText.vue'
+import TranscriptTurnText from '../components/TranscriptTurnText.vue'
+import TranslationsToggle from '../components/TranslationsToggle.vue'
 import { usePanelResize } from '../composables/usePanelResize'
 import { useColumnSplit } from '../composables/useColumnSplit'
+import AppIcon from '../components/AppIcon.vue'
 
-const emit = defineEmits<{ (event: 'open-session-setup'): void }>()
+const emit = defineEmits<{
+  (event: 'open-session-setup'): void
+  (event: 'state', state: { label: string; active: boolean; turns: number }): void
+}>()
 
 type Phase =
   'idle' | 'listening' | 'speaking' | 'capturing' | 'transcribing' | 'thinking' | 'synthesizing'
@@ -18,6 +23,14 @@ const busy = ref(false)
 const phase = ref<Phase>('idle')
 const message = ref('')
 const voiceNote = ref('')
+// Each panel folds its translations on its own; a folded turn opens by itself.
+function storedToggle(key: string) {
+  const value = ref(localStorage.getItem(key) === '1')
+  watch(value, (collapsed) => localStorage.setItem(key, collapsed ? '1' : '0'))
+  return value
+}
+const collapseSuggestionTranslations = storedToggle('sonara-practice-collapse-suggestions')
+const collapseTranscriptTranslations = storedToggle('sonara-practice-collapse-transcripts')
 type BilingualText = {
   turnId: number
   original: string
@@ -125,11 +138,17 @@ const offPartial = EventsOn('practice:partial', (text: string) => {
   if (active.value) answerLive.value = text
 })
 function updateHistory(entries: BilingualText[], panel: HTMLElement | null, text: BilingualText) {
-  if (closedTurns.has(text.turnId)) return
-  const follow = panel && panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 72
   const index = entries.findIndex((entry) => entry.turnId === text.turnId)
-  if (index < 0) entries.push(text)
-  else entries[index] = text
+  const previous = entries[index]
+  if (
+    closedTurns.has(text.turnId) &&
+    (previous?.original !== text.original || (!text.lines?.length && !text.translation))
+  ) {
+    return
+  }
+  const follow = panel && panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 72
+  if (!previous) entries.push(text)
+  else entries[index] = { ...text, interrupted: previous.interrupted }
   if (follow) {
     void nextTick(() => panel.scrollTo({ top: panel.scrollHeight }))
   }
@@ -151,6 +170,32 @@ const offSuggestion = EventsOn('practice:suggestion', (text: BilingualText) => {
 const offInterrupted = EventsOn('practice:interrupted', (turnId: number) => {
   closedTurns.add(turnId)
 })
+
+// The sidebar card mirrors what the orb says.
+watch(
+  [phase, started, active, () => transcripts.value.length],
+  () =>
+    emit('state', {
+      label: started.value ? phaseLabel[phase.value] : 'Lista para arrancar',
+      active: active.value,
+      turns: transcripts.value.length,
+    }),
+  { immediate: true },
+)
+
+// "Nueva práctica": end the running one, if any, and clear what is on screen.
+// Practice is never saved, so there is nothing else to reset.
+function reset() {
+  if (active.value || busy.value) stop()
+  transcripts.value = []
+  suggestions.value = []
+  closedTurns.clear()
+  answerLive.value = ''
+  message.value = ''
+  voiceNote.value = ''
+  started.value = false
+}
+defineExpose({ reset })
 
 onBeforeUnmount(() => {
   offVoiceHold()
@@ -183,7 +228,7 @@ onBeforeUnmount(() => {
           title="Tipo de entrevista, empresa, puesto, objetivo y tu experiencia"
           @click="emit('open-session-setup')"
         >
-          ＋ Contexto
+          <AppIcon name="context" :size="14" /><span class="btn-label">Contexto</span>
         </button>
       </div>
     </div>
@@ -223,13 +268,16 @@ onBeforeUnmount(() => {
         :class="{ resizing: suggestionResize.resizing.value }"
         :style="suggestionResize.style.value"
       >
-        <div class="panel-heading">Respuesta sugerida</div>
+        <div class="panel-heading">
+          <span>Respuesta sugerida</span>
+          <TranslationsToggle v-model="collapseSuggestionTranslations" />
+        </div>
         <div ref="suggestionPanel" class="transcript-body" role="log">
           <p v-if="!suggestions.length" class="transcript-text">
             Tu respuesta sugerida aparecerá acá.
           </p>
           <div v-for="entry in suggestions" :key="entry.turnId" class="practice-entry">
-            <PracticeTurnText :entry="entry" />
+            <TranscriptTurnText :entry="entry" :collapsed="collapseSuggestionTranslations" />
           </div>
         </div>
         <div
@@ -252,11 +300,14 @@ onBeforeUnmount(() => {
         :class="{ resizing: questionResize.resizing.value }"
         :style="questionResize.style.value"
       >
-        <div class="panel-heading">Transcripción</div>
+        <div class="panel-heading">
+          <span>Transcripción</span>
+          <TranslationsToggle v-model="collapseTranscriptTranslations" />
+        </div>
         <div ref="transcriptPanel" class="transcript-body" role="log">
           <p v-if="!transcripts.length" class="transcript-text">Esperando al simulador…</p>
           <div v-for="entry in transcripts" :key="entry.turnId" class="practice-entry">
-            <PracticeTurnText :entry="entry" />
+            <TranscriptTurnText :entry="entry" :collapsed="collapseTranscriptTranslations" />
           </div>
         </div>
         <div
@@ -299,6 +350,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.practice-results .translations-switch {
+  margin-right: 0;
+}
 .practice {
   align-content: start;
   display: grid;
@@ -329,7 +383,7 @@ onBeforeUnmount(() => {
 .practice-entry + .practice-entry {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-top: 1px solid rgb(41 45 53 / var(--surface-opacity));
 }
 @media (max-width: 620px) {
   .practice-results {
@@ -367,7 +421,12 @@ onBeforeUnmount(() => {
      drawing a faint square around the sphere; clip-path clips them for real. */
   clip-path: circle(50%);
   isolation: isolate;
-  background: radial-gradient(circle at 50% 62%, #0f3a30 0%, #08201a 62%, #050f0c 100%);
+  background: radial-gradient(
+    circle at 50% 62%,
+    #0f3a30 0%,
+    #08201a 62%,
+    var(--surface-input) 100%
+  );
   box-shadow:
     inset 0 0 26px rgb(0 0 0 / 0.65),
     inset 0 0 0 1px rgb(85 214 176 / 0.22);
@@ -392,7 +451,7 @@ onBeforeUnmount(() => {
 .blob.b1 {
   top: -8%;
   left: -6%;
-  background: radial-gradient(circle, #55d6b0 0%, rgb(85 214 176 / 0) 70%);
+  background: radial-gradient(circle, var(--accent) 0%, rgb(85 214 176 / 0) 70%);
 }
 .blob.b2 {
   right: -10%;
@@ -406,7 +465,7 @@ onBeforeUnmount(() => {
   left: 24%;
   width: 46%;
   height: 46%;
-  background: radial-gradient(circle, #b9f2df 0%, rgb(185 242 223 / 0) 70%);
+  background: radial-gradient(circle, var(--accent-pale) 0%, rgb(185 242 223 / 0) 70%);
   opacity: 0.55;
   animation-name: lava-c;
   animation-duration: 13s;
@@ -514,13 +573,13 @@ onBeforeUnmount(() => {
   display: block;
   margin-bottom: 2px;
   color: #747583;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .phase-label {
   margin: 0;
-  color: #d7d8e0;
+  color: var(--text-strong);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -530,7 +589,7 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   color: #f5e1e5;
   background: rgb(101 56 69 / var(--surface-opacity));
-  font-size: 11px;
+  font-size: 12px;
   transition: background 0.15s ease;
 }
 .end-button:hover {
@@ -538,7 +597,7 @@ onBeforeUnmount(() => {
 }
 .meeting-message {
   color: #f5e1e5;
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 </style>

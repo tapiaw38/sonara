@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { resumeCandidate } from './sessions'
 import {
   AIEndpoint,
   AudioSources,
@@ -8,15 +9,21 @@ import {
   GetSessionProfile,
   ListeningStatus,
   NewSession,
+  OpenConsultation,
   OpenSession,
   SaveSessionProfile,
   SetAssistantMode,
   SetAudioLanguage,
   SetAudioSource,
   Sessions,
+  SessionsByTopic,
+  Topics,
+  SetSessionTopics,
+  RenameSession,
+  TakeRequestedSession,
   ToggleAlwaysOnTop,
 } from '../wailsjs/go/app/App'
-import { WindowSetAlwaysOnTop } from '../wailsjs/runtime/runtime'
+import { EventsOn, WindowSetAlwaysOnTop } from '../wailsjs/runtime/runtime'
 import CopilotView from './views/CopilotView.vue'
 import MeetingView from './views/MeetingView.vue'
 import PracticeView from './views/PracticeView.vue'
@@ -24,10 +31,17 @@ import TopBar from './components/TopBar.vue'
 import SessionSidebar from './components/SessionSidebar.vue'
 import ConsumptionDialog from './components/ConsumptionDialog.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
+import TopicsDialog from './components/TopicsDialog.vue'
+import type { storage } from '../wailsjs/go/models'
 import SessionSetupDialog from './components/SessionSetupDialog.vue'
 import type { AudioSourceOption, SessionRow } from './types'
 
 const copilotRef = ref<InstanceType<typeof CopilotView> | null>(null)
+const meetingRef = ref<InstanceType<typeof MeetingView> | null>(null)
+const practiceRef = ref<InstanceType<typeof PracticeView> | null>(null)
+// What the Transcribir and Práctica views report, for the sidebar's card.
+const meetingLive = ref({ state: 'idle', sessionId: '', elapsedMs: 0, at: Date.now() })
+const practiceState = ref({ label: 'Lista para arrancar', active: false, turns: 0 })
 
 // 'meeting' is the transcription view; the four copilot modes share 'copilot'.
 // It is UI-only: the copilot keeps its own mode and session underneath.
@@ -52,6 +66,9 @@ const showConsumption = ref(false)
 const showSessionSetup = ref(false)
 const sessionSetupMessage = ref('')
 const sessionScenario = ref('General')
+const sessionPerspective = ref('candidate')
+const persistedPerspective = ref('candidate')
+const perspectiveSaving = ref(false)
 const sessionCompany = ref('')
 const sessionRole = ref('')
 const sessionObjective = ref('')
@@ -84,8 +101,22 @@ const selectedAudioSource = ref('')
 const audioSourceMessage = ref('')
 const audioLanguage = ref(localStorage.getItem('sonara-audio-language') === 'en' ? 'en' : 'es')
 
-const statusLabel = computed(() => (listening.value ? 'Escuchando' : 'En pausa'))
-const statusClass = computed(() => (listening.value ? 'is-live' : 'is-idle'))
+const meetingState = ref('idle')
+const statusLabel = computed(() => {
+  if (view.value === 'meeting') {
+    if (meetingState.value === 'recording') return 'Grabando'
+    if (meetingState.value === 'processing') return 'Procesando'
+    return 'En pausa'
+  }
+  return listening.value ? 'Escuchando' : 'En pausa'
+})
+const statusClass = computed(() => {
+  if (view.value === 'meeting') {
+    if (meetingState.value === 'processing') return 'is-busy'
+    return meetingState.value === 'idle' ? 'is-idle' : 'is-live'
+  }
+  return listening.value ? 'is-live' : 'is-idle'
+})
 
 async function setAudioLanguage(language: string) {
   audioLanguage.value = await SetAudioLanguage(language)
@@ -140,10 +171,14 @@ async function activateSessionProfile(id: string) {
   sessionObjective.value = ''
   sessionNotes.value = ''
   sessionScenario.value = 'General'
+  sessionPerspective.value = 'candidate'
+  persistedPerspective.value = 'candidate'
   if (id) {
     try {
       const saved = await GetSessionProfile(id)
       sessionScenario.value = saved.scenario || 'General'
+      sessionPerspective.value = saved.perspective === 'interviewer' ? 'interviewer' : 'candidate'
+      persistedPerspective.value = sessionPerspective.value
       sessionCompany.value = saved.company || ''
       sessionRole.value = saved.role || ''
       sessionObjective.value = saved.objective || ''
@@ -174,58 +209,147 @@ async function migrateLegacySessionProfiles() {
 }
 
 async function saveSessionSetup() {
+  if (perspectiveSaving.value) return
+  perspectiveSaving.value = true
+  const id = currentSessionID.value
+  const previous = persistedPerspective.value
   const profile = {
     scenario: sessionScenario.value,
+    perspective: sessionPerspective.value,
     company: sessionCompany.value.trim(),
     role: sessionRole.value.trim(),
     objective: sessionObjective.value.trim(),
     notes: sessionNotes.value.trim(),
   }
   try {
-    if (!currentSessionID.value) throw new Error('No hay sesión activa')
-    await SaveSessionProfile(currentSessionID.value, profile)
+    if (!id) throw new Error('No hay sesión activa')
+    await SaveSessionProfile(id, profile)
+    if (id !== currentSessionID.value) return
+    persistedPerspective.value = profile.perspective
+    if (previous !== profile.perspective) await copilotRef.value?.clearPreviousSuggestion()
     sessionSetupMessage.value = 'Contexto aplicado a esta sesión.'
   } catch {
-    sessionSetupMessage.value = 'No se pudo aplicar el contexto.'
+    if (id === currentSessionID.value) {
+      sessionPerspective.value = previous
+      sessionSetupMessage.value = 'No se pudo aplicar el contexto.'
+    }
+  } finally {
+    perspectiveSaving.value = false
   }
 }
 
+async function changePerspective(value: string) {
+  if (perspectiveSaving.value || value === sessionPerspective.value) return
+  sessionPerspective.value = value
+  await saveSessionSetup()
+}
+
 const sessions = ref<SessionRow[]>([])
+const topics = ref<storage.Topic[]>([])
+const selectedTopic = ref('')
+const showTopics = ref(false)
+let sessionsRequest = 0
+
+async function selectTopic(id: string) {
+  selectedTopic.value = id
+  await refreshSessions()
+}
+async function setSessionTopics(id: string, ids: string[]) {
+  try {
+    await SetSessionTopics(id, ids)
+    await refreshSessions()
+  } catch (error) {
+    sessionMessage.value = String(error)
+  }
+}
+async function renameSession(id: string, title: string) {
+  try {
+    await RenameSession(id, title)
+    await refreshSessions()
+  } catch (error) {
+    sessionMessage.value = String(error)
+  }
+}
 const currentSessionID = ref('')
 const sessionMessage = ref('')
 
 async function refreshSessions() {
+  const request = ++sessionsRequest
   try {
-    sessions.value = await Sessions()
+    // The whole list too while a topic filters the sidebar: what to offer to
+    // continue must not depend on the filter.
+    const [newTopics, newSessions, everything] = await Promise.all([
+      Topics(),
+      selectedTopic.value ? SessionsByTopic(selectedTopic.value) : Sessions(),
+      selectedTopic.value ? Sessions() : Promise.resolve(null),
+    ])
+    if (request !== sessionsRequest) return
+    topics.value = newTopics
+    if (selectedTopic.value && !newTopics.some((topic) => topic.id === selectedTopic.value)) {
+      selectedTopic.value = ''
+      sessions.value = await Sessions()
+    } else {
+      sessions.value = newSessions
+    }
+    allSessions.value = everything ?? sessions.value
     sessionMessage.value = sessions.value.length ? '' : 'Sin sesiones guardadas todavía.'
-  } catch {
-    sessionMessage.value = 'No se pudo leer las sesiones guardadas.'
+  } catch (error) {
+    sessionMessage.value = String(error || 'No se pudo leer las sesiones guardadas.')
   }
+}
+
+// What each view offers to continue: never the session already in use, nor
+// the meeting being recorded.
+const allSessions = ref<SessionRow[]>([])
+const recentMeeting = computed(() =>
+  resumeCandidate(
+    allSessions.value,
+    'meeting',
+    meetingLive.value.state !== 'idle' ? [meetingLive.value.sessionId] : [],
+  ),
+)
+const recentCopilot = computed(() =>
+  resumeCandidate(allSessions.value, 'copilot', [currentSessionID.value]),
+)
+
+// Continue a saved session and pick it up at once: a meeting records more of
+// itself, a copilot session reopens and listens.
+async function continueSession(id: string) {
+  const row =
+    allSessions.value.find((item) => item.id === id) ??
+    sessions.value.find((item) => item.id === id)
+  if (row?.mode === 'meeting') {
+    meetingSessionID.value = id
+    view.value = 'meeting'
+    await nextTick()
+    await meetingRef.value?.resume(id)
+    return
+  }
+  view.value = 'copilot'
+  await openSession(id)
+  if (currentSessionID.value === id) await copilotRef.value?.startListening()
 }
 
 // Reopening replaces the conversation and shows every saved message. The
 // backend keeps only the recent messages in prompt context.
-async function openSession(id: string) {
-  const row = sessions.value.find((item) => item.id === id)
+async function openSession(id: string, requestedMode?: string) {
+  const mode = requestedMode ?? sessions.value.find((item) => item.id === id)?.mode
   // A saved meeting is read, not resumed: opening it must not replace the
   // copilot's conversation, so it never goes through OpenSession.
-  if (row?.mode === 'meeting') {
+  if (mode === 'meeting') {
     meetingSessionID.value = id
     view.value = 'meeting'
     return
   }
-  if (id === currentSessionID.value) return
   view.value = 'copilot'
+  if (id === currentSessionID.value) return
   copilotRef.value?.beginSessionSwitch()
   try {
     const opened = await OpenSession(id)
-    const selected = sessions.value.find((item) => item.id === id)
     sessions.value = opened.sessions
     await copilotRef.value?.restoreOpenedSession(opened)
     currentSessionID.value = id
-    await setMode(
-      selected?.mode && copilotModes.includes(selected.mode) ? selected.mode : assistantMode.value,
-    )
+    await setMode(mode && copilotModes.includes(mode) ? mode : assistantMode.value)
     await activateSessionProfile(id)
     sessionMessage.value = 'Sesión reabierta. El contexto volvió al prompt.'
   } catch (error) {
@@ -244,6 +368,9 @@ async function removeSession(id: string) {
 }
 
 async function newSession() {
+  // A new copilot session from Transcribir or Práctica must show up, or the
+  // button looks like it did nothing.
+  view.value = 'copilot'
   copilotRef.value?.beginSessionSwitch()
   await NewSession()
   await copilotRef.value?.resetAfterNewSession()
@@ -272,8 +399,42 @@ async function loadState() {
 window.addEventListener('mouseenter', () => {
   void ClaimWindowFocus()
 })
+window.addEventListener('focus', () => {
+  void refreshSessions()
+})
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void refreshSessions()
+})
 
-loadState()
+const initialized = loadState()
+let openingSession = initialized
+let offRequestedSession: (() => void) | undefined
+
+function openRequestedSession() {
+  openingSession = openingSession.then(async () => {
+    try {
+      const target = await TakeRequestedSession()
+      if (target.id) await openSession(target.id, target.mode)
+    } catch (error) {
+      sessionMessage.value = String(error)
+    }
+  })
+}
+
+onMounted(() => {
+  if (!('runtime' in window)) return
+  offRequestedSession = EventsOn('session:open-requested', openRequestedSession)
+  openRequestedSession()
+})
+onUnmounted(() => offRequestedSession?.())
+
+async function consult(kind: string, id = '') {
+  try {
+    await OpenConsultation(kind, id)
+  } catch (error) {
+    sessionMessage.value = String(error)
+  }
+}
 
 async function toggleAlwaysOnTop() {
   const target = !alwaysOnTop.value
@@ -312,6 +473,7 @@ async function toggleAlwaysOnTop() {
       @show-practice="view = 'practice'"
       @open-settings="showSettings = true"
       @open-consumption="showConsumption = true"
+      @open-consultation="consult('all')"
       @toggle-always-on-top="toggleAlwaysOnTop"
       @refresh-audio-sources="refreshAudioSources"
       @select-audio-source="selectAudioSource"
@@ -325,7 +487,12 @@ async function toggleAlwaysOnTop() {
       <SessionSidebar
         :assistant-mode-label="assistantModeLabel"
         :started-at="startedAt"
+        :listening="listening"
+        :meeting-live="meetingLive"
+        :practice-state="practiceState"
         :sessions="sessions"
+        :topics="topics"
+        :selected-topic="selectedTopic"
         :current-session-id="currentSessionID"
         :view="view"
         :meeting-session-id="meetingSessionID"
@@ -333,25 +500,45 @@ async function toggleAlwaysOnTop() {
         v-model:sidebar-width="sidebarWidth"
         v-model:resizing="sidebarResizing"
         @new-session="newSession"
+        @show-current="view = 'copilot'"
+        @continue-session="continueSession"
+        @show-recording="meetingSessionID = meetingLive.sessionId"
+        @start-meeting="meetingRef?.start()"
+        @new-practice="practiceRef?.reset()"
         @open-session="openSession"
+        @consult="consult"
         @remove-session="removeSession"
         @refresh-sessions="refreshSessions"
+        @select-topic="selectTopic"
+        @manage-topics="showTopics = true"
+        @set-session-topics="setSessionTopics"
+        @rename-session="renameSession"
       />
 
       <div class="content">
         <MeetingView
           v-if="view === 'meeting'"
+          ref="meetingRef"
           :session-id="meetingSessionID"
           :audio-language="audioLanguage"
           @set-audio-language="setAudioLanguage"
           @opened="meetingSessionID = $event"
+          @live-state="meetingState = $event"
+          @live-status="meetingLive = { ...$event, at: Date.now() }"
+          :recent="recentMeeting"
           @sessions-changed="refreshSessions"
         />
-        <PracticeView v-if="view === 'practice'" @open-session-setup="showSessionSetup = true" />
+        <PracticeView
+          v-if="view === 'practice'"
+          ref="practiceRef"
+          @open-session-setup="showSessionSetup = true"
+          @state="practiceState = $event"
+        />
         <div v-show="view === 'copilot'" style="display: contents">
           <CopilotView
             ref="copilotRef"
             :assistant-mode="assistantMode"
+            :perspective="sessionPerspective"
             v-model:listening="listening"
             v-model:started-at="startedAt"
             v-model:capture-status="captureStatus"
@@ -361,6 +548,9 @@ async function toggleAlwaysOnTop() {
             v-model:code-font-size="codeFontSize"
             v-model:panels-resizing="panelsResizing"
             @open-session-setup="showSessionSetup = true"
+            @change-perspective="changePerspective"
+            :recent-session="recentCopilot"
+            @continue-session="continueSession"
           />
         </div>
 
@@ -377,6 +567,7 @@ async function toggleAlwaysOnTop() {
       </div>
     </section>
 
+    <TopicsDialog v-model:show="showTopics" :topics="topics" @changed="refreshSessions" />
     <ConsumptionDialog v-if="showConsumption" @close="showConsumption = false" />
     <SettingsDialog
       v-model:show="showSettings"
@@ -395,6 +586,8 @@ async function toggleAlwaysOnTop() {
     <SessionSetupDialog
       v-model:show="showSessionSetup"
       v-model:session-scenario="sessionScenario"
+      v-model:session-perspective="sessionPerspective"
+      :show-perspective="view === 'copilot'"
       v-model:session-company="sessionCompany"
       v-model:session-role="sessionRole"
       v-model:session-objective="sessionObjective"

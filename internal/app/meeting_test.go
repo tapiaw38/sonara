@@ -222,7 +222,7 @@ func TestExportMeetingWritesAtomicallyAndAppendsExtension(t *testing.T) {
 		}
 		return filepath.Join(dir, "salida"), nil
 	}
-	path, err := a.ExportMeetingTranscript("m1")
+	path, err := a.ExportMeetingTranscript("m1", "txt")
 	if err != nil || filepath.Base(path) != "salida.txt" {
 		t.Fatalf("path %q, err %v", path, err)
 	}
@@ -238,8 +238,33 @@ func TestExportMeetingWritesAtomicallyAndAppendsExtension(t *testing.T) {
 	}
 
 	a.saveDialog = func(context.Context, string) (string, error) { return "", nil }
-	if path, err := a.ExportMeetingTranscript("m1"); path != "" || err != nil {
+	if path, err := a.ExportMeetingTranscript("m1", "txt"); path != "" || err != nil {
 		t.Errorf("cancelled dialog = %q, %v; want silent no-op", path, err)
+	}
+}
+
+func TestExportMeetingAsMarkdown(t *testing.T) {
+	a, database := testMeetingApp(t)
+	testRun(t, a, database)
+	database.InsertSegment("m1", storage.TranscriptSegment{Track: storage.TrackMicrophone, StartMS: 1000, EndMS: 2000, Text: "Hola", Status: storage.SegmentOK})
+	dir := t.TempDir()
+	a.ctx = context.Background()
+	a.saveDialog = func(_ context.Context, filename string) (string, error) {
+		if !strings.HasSuffix(filename, ".md") {
+			t.Errorf("default filename %q, want .md", filename)
+		}
+		return filepath.Join(dir, "acta"), nil
+	}
+	path, err := a.ExportMeetingTranscript("m1", "md")
+	if err != nil || filepath.Base(path) != "acta.md" {
+		t.Fatalf("path %q, err %v", path, err)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.HasPrefix(string(data), "# Reunión · ") || !strings.Contains(string(data), "**[00:00:01] Yo:** Hola") {
+		t.Fatalf("markdown = %q", data)
+	}
+	if _, err := a.ExportMeetingTranscript("m1", "pdf"); err == nil {
+		t.Error("unknown format accepted")
 	}
 }
 

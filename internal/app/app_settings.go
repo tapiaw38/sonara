@@ -100,8 +100,8 @@ func (a *App) MeetingProvider() string {
 	return a.backend.MeetingProvider()
 }
 
-// SetGeminiAPIKey configures phase-2 diarization. An empty key turns it off:
-// meetings keep transcribing, just without per-participant names.
+// SetGeminiAPIKey stores the Gemini key. It is only used when Gemini is the
+// chosen diarization engine (SetDiarizationProvider).
 func (a *App) SetGeminiAPIKey(key string) error {
 	key = strings.TrimSpace(key)
 	if key != "" && (len(key) < 10 || len(key) > 500 || strings.ContainsAny(key, " \t\r\n")) {
@@ -129,13 +129,15 @@ type ProviderStatus struct {
 	Azure           bool `json:"azure"`
 	AzureTranscribe bool `json:"azureTranscribe"`
 	Gemini          bool `json:"gemini"`
+	// LocalDiarization: sherpa-onnx is installed.
+	LocalDiarization bool `json:"localDiarization"`
 }
 
 func (a *App) ProviderStatus() ProviderStatus {
 	a.mu.RLock()
 	backend := a.backend
 	a.mu.RUnlock()
-	status := ProviderStatus{Gemini: a.diarizer.HasCloudKey()}
+	status := ProviderStatus{Gemini: a.diarizer.HasCloudKey(), LocalDiarization: a.diarizer.LocalAvailable()}
 	if backend != nil {
 		status.OpenAI = backend.ProviderReady("openai")
 		status.DeepSeek = backend.ProviderReady("deepseek")

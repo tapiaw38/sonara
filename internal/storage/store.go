@@ -4,10 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 
@@ -22,8 +24,9 @@ import (
 // copies the file, can read it. Move it to the Secret Service if that stops being
 // acceptable; nothing else in this file has to change.
 type Store struct {
-	db   *sql.DB
-	path string
+	db      *sql.DB
+	path    string
+	version int
 }
 
 const (
@@ -88,6 +91,14 @@ func OpenAt(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec("PRAGMA busy_timeout = 5000"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec("PRAGMA journal_mode = WAL"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	// Schema lives in migrations/*.sql, applied here on every start so an
 	// installed app upgrades the database it already has.
 	if err := migrate(db); err != nil {
@@ -101,9 +112,56 @@ func OpenAt(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, path: path}, nil
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, path: path, version: version}, nil
 }
 
+// OpenExisting never creates or migrates a database. MCP uses it independently of Wails.
+func OpenExisting(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("base de Sonara ausente: abrí Sonara al menos una vez: %w", err)
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: absolute}
+	q := uri.Query()
+	q.Set("mode", "rw")
+	uri.RawQuery = q.Encode()
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	for _, pragma := range []string{"PRAGMA busy_timeout = 5000", "PRAGMA foreign_keys = ON"} {
+		if _, err = db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	var version int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		db.Close()
+		return nil, err
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if version > migrations[len(migrations)-1].version {
+		db.Close()
+		return nil, fmt.Errorf("base de Sonara versión %d más nueva: actualizá Sonara", version)
+	}
+	return &Store{db: db, path: path, version: version}, nil
+}
+
+func (s *Store) Version() int { return s.version }
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) Setting(key string) string {
@@ -227,6 +285,10 @@ type CapabilityProviders struct {
 	MeetingProvider string `json:"meeting"`
 	// LiveMode is how the copilot transcribes: "batch" (default) or "stream".
 	LiveMode string `json:"liveMode"`
+	// Diarization is who separates meeting participants: "local"
+	// (sherpa-onnx, default), "gemini" or "off". A stored Gemini key alone
+	// never turns Gemini on.
+	Diarization string `json:"diarization"`
 }
 
 func (s *Store) CapabilityProviders() (CapabilityProviders, error) {
@@ -277,14 +339,18 @@ const SessionNotesMaxChars = 4000
 
 // SessionProfile is interview-specific context saved with its session.
 type SessionProfile struct {
-	Scenario  string `json:"scenario"`
-	Company   string `json:"company"`
-	Role      string `json:"role"`
-	Objective string `json:"objective"`
-	Notes     string `json:"notes"`
+	Perspective string `json:"perspective"`
+	Scenario    string `json:"scenario"`
+	Company     string `json:"company"`
+	Role        string `json:"role"`
+	Objective   string `json:"objective"`
+	Notes       string `json:"notes"`
 }
 
 func NormalizeSessionProfile(profile SessionProfile) SessionProfile {
+	if profile.Perspective != "interviewer" {
+		profile.Perspective = "candidate"
+	}
 	profile.Scenario = strutil.Truncate(strings.TrimSpace(profile.Scenario), 120)
 	if profile.Scenario == "" {
 		profile.Scenario = "General"
@@ -298,9 +364,16 @@ func NormalizeSessionProfile(profile SessionProfile) SessionProfile {
 	return profile
 }
 
-func (profile SessionProfile) PromptContext() string {
+func (profile SessionProfile) PromptContext(includePerspective ...bool) string {
 	profile = NormalizeSessionProfile(profile)
 	var parts []string
+	if len(includePerspective) == 0 || includePerspective[0] {
+		if profile.Perspective == "interviewer" {
+			parts = append(parts, "User is the interviewer")
+		} else {
+			parts = append(parts, "User is the candidate")
+		}
+	}
 	if profile.Scenario != "" {
 		parts = append(parts, "Interview scenario: "+profile.Scenario)
 	}
@@ -314,7 +387,11 @@ func (profile SessionProfile) PromptContext() string {
 		parts = append(parts, "Interview goal: "+profile.Objective)
 	}
 	if profile.Notes != "" {
-		parts = append(parts, "Candidate background and instructions: "+profile.Notes)
+		if profile.Perspective == "interviewer" {
+			parts = append(parts, "Candidate CV and competencies to assess: "+profile.Notes)
+		} else {
+			parts = append(parts, "Candidate background and instructions: "+profile.Notes)
+		}
 	}
 	return strings.Join(parts, "\n")
 }
@@ -376,13 +453,14 @@ func (s *Store) VisualContext(sessionID string) string {
 
 // SessionSummary is one row of the session list the UI shows.
 type SessionSummary struct {
-	ID        string `json:"id"`
-	StartedAt string `json:"startedAt"`
-	Mode      string `json:"mode"`
-	Language  string `json:"language"`
-	Messages  int    `json:"messages"`
-	Preview   string `json:"preview"`
-	Title     string `json:"title"`
+	ID        string     `json:"id"`
+	StartedAt string     `json:"startedAt"`
+	Mode      string     `json:"mode"`
+	Language  string     `json:"language"`
+	Messages  int        `json:"messages"`
+	Preview   string     `json:"preview"`
+	Title     string     `json:"title"`
+	Topics    []TopicRef `json:"topics"`
 }
 
 // SessionViewMessage is a saved message shown when a session is reopened.
@@ -416,14 +494,18 @@ func (s *Store) SessionMessages(sessionID string) ([]SessionViewMessage, error) 
 	return messages, rows.Err()
 }
 
-func (s *Store) RecentSessions(limit int) ([]SessionSummary, error) {
+func (s *Store) RecentSessions(limit int, topicID ...string) ([]SessionSummary, error) {
+	filter := ""
+	if len(topicID) > 0 {
+		filter = topicID[0]
+	}
 	rows, err := s.db.Query(`
 		SELECT s.id, s.started_at, s.mode, s.language, s.title,
 		       (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id)
 		         + (SELECT COUNT(*) FROM transcript_segments t WHERE t.session_id = s.id AND t.status = 'ok'),
 		       COALESCE((SELECT m.text FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.id ASC LIMIT 1),
 		                (SELECT t.text FROM transcript_segments t WHERE t.session_id = s.id AND t.status = 'ok' ORDER BY t.start_ms, t.id LIMIT 1), '')
-		FROM sessions s ORDER BY s.started_at DESC LIMIT ?`, limit)
+		FROM sessions s WHERE (? = '' OR EXISTS (SELECT 1 FROM topic_sessions ts WHERE ts.session_id = s.id AND ts.topic_id = ?)) ORDER BY s.started_at DESC, s.id DESC LIMIT ?`, filter, filter, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -437,12 +519,54 @@ func (s *Store) RecentSessions(limit int) ([]SessionSummary, error) {
 		item.Preview = strutil.Truncate(item.Preview, 120)
 		sessions = append(sessions, item)
 	}
-	return sessions, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range sessions {
+		topics, err := s.db.Query("SELECT t.id,t.name FROM topics t JOIN topic_sessions ts ON ts.topic_id=t.id WHERE ts.session_id=? ORDER BY t.name COLLATE NOCASE", sessions[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		sessions[i].Topics = []TopicRef{}
+		for topics.Next() {
+			var ref TopicRef
+			if err := topics.Scan(&ref.ID, &ref.Name); err != nil {
+				topics.Close()
+				return nil, err
+			}
+			sessions[i].Topics = append(sessions[i].Topics, ref)
+		}
+		err = topics.Err()
+		topics.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return sessions, nil
 }
 
 func (s *Store) SaveTitle(sessionID, title string) error {
-	_, err := s.db.Exec("UPDATE sessions SET title = ? WHERE id = ?", title, sessionID)
+	_, err := s.db.Exec("UPDATE sessions SET title = ? WHERE id = ? AND title = ''", title, sessionID)
 	return err
+}
+
+// RenameSession sets a manual title that automatic titling cannot overwrite.
+func (s *Store) RenameSession(sessionID, title string) error {
+	title = strings.TrimSpace(title)
+	if utf8.RuneCountInString(title) < 1 || utf8.RuneCountInString(title) > 120 || strings.ContainsAny(title, "\r\n") {
+		return fmt.Errorf("título: debe tener 1–120 caracteres sin saltos de línea")
+	}
+	result, err := s.db.Exec("UPDATE sessions SET title = ? WHERE id = ?", title, sessionID)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("conversación %q no existe", sessionID)
+	}
+	return nil
 }
 
 // NeedsTitle reports whether a session is still unnamed. Titling costs a model

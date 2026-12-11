@@ -32,8 +32,8 @@ import (
 // buffer runDiarization does (not released until finishMeeting calls
 // releaseDiarizePCM, after both passes). Never fails the meeting.
 func (a *App) runVoiceMatch(run *meetingRun) {
-	if !a.diarizer.HasCloudKey() {
-		return // voice matching needs Gemini; the local engine only separates
+	if !a.diarizer.UsesGemini() {
+		return // voice matching needs Gemini, and only when it is the chosen engine
 	}
 	sample, err := readVoiceSample()
 	if err != nil {
@@ -59,6 +59,10 @@ func (a *App) runVoiceMatch(run *meetingRun) {
 	}
 	if len(spans) == 0 {
 		return
+	}
+	for i := range spans {
+		spans[i].StartMS += run.origin
+		spans[i].EndMS += run.origin
 	}
 	a.mu.RLock()
 	database := a.store

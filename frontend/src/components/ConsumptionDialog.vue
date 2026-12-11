@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { GetAPIUsage, SaveAPIUsagePrices } from '../../wailsjs/go/app/App'
 import type { storage } from '../../wailsjs/go/models'
+import AppIcon from './AppIcon.vue'
 
 const emit = defineEmits<{ close: [] }>()
 const report = ref<storage.UsageReport>()
@@ -26,6 +27,7 @@ const labels: Record<string, string> = {
   local: 'Local',
   gemini: 'Gemini',
   copilot: 'Copiloto',
+  consultation: 'Consulta',
   practice: 'Práctica',
   'live-transcription': 'Transcripción en vivo',
   'meeting-transcription': 'Transcripción de reunión',
@@ -138,7 +140,7 @@ onMounted(() => {
           aria-label="Cerrar consumo"
           @click="emit('close')"
         >
-          ×
+          <AppIcon name="close" :size="15" />
         </button>
       </header>
       <div class="usage-toolbar">
@@ -345,7 +347,7 @@ onMounted(() => {
           </table>
         </section>
         <div v-else class="empty-state">
-          <span class="empty-icon" aria-hidden="true">✦</span>
+          <span class="empty-icon" aria-hidden="true"><AppIcon name="sparkle" :size="22" /></span>
           <p>Todavía no hay llamadas registradas en este período.</p>
         </div>
         <details class="key-group usage-prices">
@@ -435,7 +437,7 @@ onMounted(() => {
   width: min(760px, 96vw);
   display: grid;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .usage-dialog p {
   margin: 0;
@@ -447,7 +449,7 @@ onMounted(() => {
 .price-body p,
 .price-body label {
   color: #9b9daa;
-  font-size: 11px;
+  font-size: 12px;
 }
 .usage-toolbar,
 .breakdown-header,
@@ -467,7 +469,7 @@ onMounted(() => {
   font-family: inherit;
 }
 .usage-periods [aria-pressed='true'] {
-  color: #b9f2df;
+  color: var(--accent-pale);
   background: rgb(27 57 47 / var(--surface-opacity));
   box-shadow: inset 0 0 0 1px rgb(62 126 108 / var(--surface-opacity));
 }
@@ -478,17 +480,21 @@ onMounted(() => {
   margin: 0;
 }
 .usage-summary > div {
-  padding: 8px 10px;
-  border: 1px solid rgb(41 42 53 / var(--surface-opacity));
-  border-radius: 7px;
+  padding: 12px 14px;
+  border: 1px solid rgb(41 45 53 / var(--surface-opacity));
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.015);
 }
 .usage-summary dd {
-  margin: 4px 0 0;
+  margin: 6px 0 2px;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  color: var(--text-1);
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 .usage-cost dd {
-  color: #b9f2df;
+  color: var(--accent-pale);
 }
 .usage-summary dd,
 .usage-summary small,
@@ -499,7 +505,7 @@ onMounted(() => {
   font-family: 'DM Mono', monospace;
 }
 .breakdown-header h3 {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   margin: 0;
 }
@@ -512,7 +518,7 @@ onMounted(() => {
 .usage-groups th,
 .usage-groups td {
   padding: 5px 8px;
-  border-bottom: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-bottom: 1px solid rgb(41 45 53 / var(--surface-opacity));
   overflow-wrap: anywhere;
   vertical-align: top;
 }
@@ -523,7 +529,15 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
-  margin-top: 2px;
+  margin-top: 4px;
+}
+.usage-details > span + span::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--text-dim);
+}
+.usage-groups td {
+  padding-block: 9px;
 }
 .row-cost {
   text-align: right;
@@ -564,7 +578,7 @@ onMounted(() => {
 }
 .usage-projection h3 {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .projection-summary {
@@ -573,7 +587,7 @@ onMounted(() => {
 .usage-dialog .projection-note {
   margin-top: 6px;
   color: #9b9daa;
-  font-size: 11px;
+  font-size: 12px;
 }
 .projection-table {
   overflow-x: auto;

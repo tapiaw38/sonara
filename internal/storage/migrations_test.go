@@ -120,6 +120,53 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestMigration0008KeepsVersion7Sessions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sonara.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range migrations {
+		if item.version >= 8 {
+			break
+		}
+		if _, err := db.Exec(item.sql); err != nil {
+			t.Fatalf("migration %s: %v", item.name, err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 7"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO sessions (id, started_at) VALUES ('existing', '2026-01-01T00:00:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var version, sessions, topics int
+	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM sessions WHERE id = 'existing'").Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM topics").Scan(&topics); err != nil {
+		t.Fatal(err)
+	}
+	if version != 8 || sessions != 1 || topics != 0 {
+		t.Fatalf("version=%d sessions=%d topics=%d", version, sessions, topics)
+	}
+}
+
 func TestMigration0004KeepsExistingSessions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sonara.db")
 	first, err := OpenAt(path)

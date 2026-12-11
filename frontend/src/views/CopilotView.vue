@@ -16,11 +16,26 @@ import {
   StartListening,
   StopListening,
 } from '../../wailsjs/go/app/App'
-import type { Message, TranscriptEntry } from '../types'
+import type { Message, SessionRow, TranscriptEntry } from '../types'
+import TranscriptTurnText from '../components/TranscriptTurnText.vue'
+import { copyText } from '../clipboard'
+import TranslationsToggle from '../components/TranslationsToggle.vue'
+import CaptureButton from '../components/CaptureButton.vue'
+import ResumeCard from '../components/ResumeCard.vue'
+import AppIcon from '../components/AppIcon.vue'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
-const props = defineProps<{ assistantMode: string }>()
-const emit = defineEmits<{ (event: 'open-session-setup'): void }>()
+const props = defineProps<{
+  assistantMode: string
+  perspective: string
+  // The last copilot session worth continuing, offered while this one is empty.
+  recentSession?: SessionRow
+}>()
+const emit = defineEmits<{
+  (event: 'open-session-setup'): void
+  (event: 'change-perspective', perspective: string): void
+  (event: 'continue-session', id: string): void
+}>()
 
 const listening = defineModel<boolean>('listening', { default: false })
 const startedAt = defineModel<string>('startedAt', { default: '—' })
@@ -97,7 +112,23 @@ const listenStatus = ref('')
 const manualSend = ref(localStorage.getItem('sonara-manual-send') === '1')
 const pendingSeconds = ref(0)
 const droppedSegments = ref(0)
+// Translations folded away by default when on; each turn can still be opened.
+const collapseTranslations = ref(localStorage.getItem('sonara-collapse-translations') === '1')
+watch(collapseTranslations, (value) =>
+  localStorage.setItem('sonara-collapse-translations', value ? '1' : '0'),
+)
+// Same, for the suggested-answer panel: its own switch, so one panel can keep
+// the Spanish in sight while the other hides it.
+const collapseReplyTranslations = ref(
+  localStorage.getItem('sonara-collapse-reply-translations') === '1',
+)
+watch(collapseReplyTranslations, (value) =>
+  localStorage.setItem('sonara-collapse-reply-translations', value ? '1' : '0'),
+)
 const translation = ref('')
+const translationLines = ref<TranscriptEntry['lines']>([])
+const transcriptLanguage = ref('en')
+const transcriptFinal = ref(false)
 // Past finished turns, oldest first, so a quick back-and-forth doesn't erase
 // the one before it: the panel only ever showed the latest, so a second
 // phrase silently threw the first one away.
@@ -115,10 +146,13 @@ function onTranscriptScroll() {
     followTranscript.value = panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 72
 }
 function archiveCurrentTranscript() {
-  // Only a real, answered turn is worth keeping: idle/status placeholders
-  // ("Esperando audio…", "Sesión reabierta", …) never got a translation.
-  if (!transcript.value || !translation.value) return
-  transcriptHistory.value.push({ text: transcript.value, translation: translation.value })
+  if (!transcript.value || !transcriptFinal.value) return
+  transcriptHistory.value.push({
+    original: transcript.value,
+    language: transcriptLanguage.value,
+    translation: translation.value,
+    lines: translationLines.value,
+  })
   if (transcriptHistory.value.length > MAX_TRANSCRIPT_HISTORY) transcriptHistory.value.shift()
 }
 const streamingIndex = ref<number | null>(null)
@@ -297,20 +331,22 @@ function adjustCodeFont(delta: number) {
 async function handleMessageClick(event: MouseEvent) {
   const target = event.target
   if (!(target instanceof HTMLElement)) return
+  const replyTranslation = target.closest<HTMLElement>('[data-reply-translation]')
+  if (replyTranslation && collapseReplyTranslations.value) {
+    replyTranslation.classList.toggle('revealed')
+    return
+  }
   const button = target.closest<HTMLButtonElement>('[data-copy-code]')
   if (!button) return
   const code = button.parentElement?.querySelector('code')?.textContent || ''
   try {
-    await navigator.clipboard.writeText(code)
+    await copyText(code)
   } catch {
-    const input = document.createElement('textarea')
-    input.value = code
-    input.style.position = 'fixed'
-    input.style.opacity = '0'
-    document.body.append(input)
-    input.select()
-    document.execCommand('copy')
-    input.remove()
+    button.textContent = 'Error'
+    window.setTimeout(() => {
+      if (button.isConnected) button.textContent = 'Copiar'
+    }, 1400)
+    return
   }
   button.textContent = 'Copiado'
   window.setTimeout(() => {
@@ -329,7 +365,10 @@ function formatMessage(text: string) {
       .replace(/^[-*] (.+)$/gm, '<span class="message-bullet">•</span> $1')
       // The Spanish version of a suggested English answer is there to read, not
       // to say out loud, so it must not look like part of the answer.
-      .replace(/^ES: (.+)$/gm, '<span class="reply-translation"><i>ES</i>$1</span>')
+      .replace(
+        /^ES: (.+)$/gm,
+        '<span class="reply-translation" data-reply-translation><i>ES</i><span class="reply-text">$1</span></span>',
+      )
       .replace(/\n/g, '<br>')
 
   return text
@@ -431,7 +470,10 @@ async function refreshListening() {
       transcript.value = state.transcript
     }
     transcriptPartial.value = state.partial
-    translation.value = state.translation
+    transcriptFinal.value = state.transcriptFinal
+    translation.value = state.partial ? '' : state.translation
+    translationLines.value = state.partial ? [] : (state.translationLines ?? [])
+    transcriptLanguage.value = state.language
     if (followTranscript.value) {
       void nextTick(() => {
         const panel = transcriptPanel.value
@@ -446,18 +488,30 @@ async function refreshListening() {
         messages.value.pop()
       streamingIndex.value = null
     }
-    if (state.sequence > lastVoiceSequence.value) {
+    if (state.sequence > lastVoiceSequence.value && state.response) {
       messages.value.push({
         role: 'assistant',
         text: state.response,
+        voiceSequence: state.sequence,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       })
       lastVoiceSequence.value = state.sequence
       streamingIndex.value = messages.value.length - 1
-    } else if (streamingIndex.value !== null) {
-      // Keep this compatible with streamed replies when the provider supports them.
-      messages.value[streamingIndex.value].text = state.response
-      if (!state.streaming) streamingIndex.value = null
+    }
+    const voiceMessage = messages.value.find((message) => message.voiceSequence === state.sequence)
+    if (voiceMessage) {
+      voiceMessage.text = state.response
+      if (!state.streaming) {
+        streamingIndex.value = null
+        if (state.responseTranslation || state.responseLines?.length) {
+          voiceMessage.voiceTranslation = {
+            original: state.response,
+            language: state.language,
+            translation: state.responseTranslation,
+            lines: state.responseLines ?? [],
+          }
+        }
+      }
     }
   } catch {
     // Keep the UI usable while an audio status poll fails.
@@ -503,7 +557,9 @@ async function resetAfterNewSession() {
   emptyConversationLabel.value = 'Escribe una pregunta o espera la próxima intervención.'
   transcript.value = 'Esperando audio de la reunión…'
   translation.value = ''
+  translationLines.value = []
   transcriptHistory.value = []
+  transcriptFinal.value = false
   followTranscript.value = true
   draft.value = ''
   lastVoiceSequence.value = (await ListeningStatus()).sequence
@@ -529,7 +585,9 @@ async function restoreOpenedSession(opened: {
     ? 'Escribe una pregunta o espera la próxima intervención.'
     : 'Esta sesión no tiene mensajes guardados.'
   translation.value = ''
+  translationLines.value = []
   transcriptHistory.value = []
+  transcriptFinal.value = false
   followTranscript.value = true
   draft.value = ''
   streamingIndex.value = null
@@ -541,7 +599,29 @@ async function restoreOpenedSession(opened: {
   transcript.value = state.transcript
 }
 
-defineExpose({ beginSessionSwitch, resetAfterNewSession, restoreOpenedSession })
+async function clearPreviousSuggestion() {
+  uiSessionGeneration.value++
+  if (messages.value.at(-1)?.role === 'assistant') messages.value.pop()
+  streamingIndex.value = null
+  try {
+    lastVoiceSequence.value = (await ListeningStatus()).sequence
+  } catch {
+    // The backend has already invalidated the previous reply.
+  }
+}
+
+// The sidebar's continue action: the session is open, now listen.
+async function startListening() {
+  if (!listening.value) await toggleListening()
+}
+
+defineExpose({
+  startListening,
+  beginSessionSwitch,
+  resetAfterNewSession,
+  restoreOpenedSession,
+  clearPreviousSuggestion,
+})
 
 let captureTimer = 0
 let listeningTimer = 0
@@ -577,16 +657,60 @@ onBeforeUnmount(() => {
   <div class="content-header">
     <div>
       <p class="eyebrow">{{ assistantModeLabel.toUpperCase() }} · SESIÓN ACTUAL</p>
-      <h1>{{ assistantModeTitle }}</h1>
+      <div class="copilot-title-row">
+        <h1>{{ assistantModeTitle }}</h1>
+        <button
+          v-if="assistantMode === 'interview'"
+          class="ghost-button perspective-switch"
+          type="button"
+          role="switch"
+          aria-label="Mi rol: entrevistador"
+          :aria-checked="perspective === 'interviewer'"
+          :title="
+            'Mi rol: ' +
+            (perspective === 'interviewer' ? 'entrevistador' : 'entrevistado') +
+            '. Cambiar rol'
+          "
+          @click="
+            emit('change-perspective', perspective === 'interviewer' ? 'candidate' : 'interviewer')
+          "
+        >
+          <span class="btn-label">{{
+            perspective === 'interviewer' ? 'Entrevistador' : 'Entrevistado'
+          }}</span>
+          <AppIcon name="swap" :size="13" />
+        </button>
+      </div>
       <p class="workspace-subtitle">
         Escucha la conversación y prepara respuestas mientras hablas.
       </p>
     </div>
     <div class="content-actions">
-      <button class="session-setup-trigger" @click="emit('open-session-setup')">＋ Contexto</button
-      ><button class="ghost-button" :class="{ scanning: analyzingCapture }" @click="captureScreen">
-        {{ analyzingCapture ? '◌ Analizando' : '⌘ Capturar' }}
+      <button
+        class="session-setup-trigger"
+        title="Contexto de la sesión"
+        @click="emit('open-session-setup')"
+      >
+        <AppIcon name="context" :size="14" /><span class="btn-label">Contexto</span></button
+      ><button
+        class="ghost-button"
+        :class="{ scanning: analyzingCapture }"
+        :title="analyzingCapture ? 'Analizando captura' : 'Capturar pantalla (Ctrl+Alt+C)'"
+        @click="captureScreen"
+      >
+        <AppIcon name="capture" :size="14" /><span class="btn-label">{{
+          analyzingCapture ? 'Analizando…' : 'Capturar'
+        }}</span>
       </button>
+      <CaptureButton
+        size="lg"
+        :live="listening"
+        :busy="busy"
+        start-label="Comenzar escucha"
+        stop-label="Pausar escucha"
+        busy-label="Conectando…"
+        @toggle="toggleListening"
+      />
     </div>
   </div>
 
@@ -605,7 +729,7 @@ onBeforeUnmount(() => {
       :style="panelHeightStyle(transcriptPanelHeight)"
     >
       <div class="panel-heading">
-        <span>Transcripción</span>
+        <span class="heading-title">Transcripción</span>
         <span
           v-if="listening"
           class="heading-audio"
@@ -623,6 +747,19 @@ onBeforeUnmount(() => {
             audioDetected ? listenStatus || 'Sonido detectado' : 'Esperando sonido…'
           }}</small>
         </span>
+        <TranslationsToggle v-model="collapseTranslations" :class="{ alone: !listening }" />
+        <button
+          class="mode-toggle heading-mode"
+          :class="{ manual: manualSend }"
+          :title="
+            manualSend
+              ? 'Manual: los fragmentos esperan tu confirmación'
+              : 'Auto: se envía solo al detectar silencio'
+          "
+          @click="toggleSendMode"
+        >
+          {{ manualSend ? 'Manual' : 'Auto' }}
+        </button>
         <span class="live-label" :class="statusClass"><i></i>{{ statusLabel }}</span>
       </div>
       <div ref="transcriptPanel" class="transcript-body" @scroll.passive="onTranscriptScroll">
@@ -631,12 +768,19 @@ onBeforeUnmount(() => {
           :key="index"
           class="transcript-turn transcript-turn-past"
         >
-          <p class="transcript-text">{{ entry.text }}</p>
-          <p class="transcript-translation"><span>ES</span>{{ entry.translation }}</p>
+          <TranscriptTurnText :entry="entry" :collapsed="collapseTranslations" />
         </div>
         <div class="transcript-turn">
-          <p class="transcript-text" :class="{ partial: transcriptPartial }">{{ transcript }}</p>
-          <p v-if="translation" class="transcript-translation"><span>ES</span>{{ translation }}</p>
+          <TranscriptTurnText
+            :collapsed="collapseTranslations"
+            :entry="{
+              original: transcript,
+              language: transcriptLanguage,
+              translation,
+              lines: translationLines,
+            }"
+            :partial="transcriptPartial"
+          />
         </div>
       </div>
       <div v-if="pendingSeconds > 0" class="pending-bar">
@@ -646,30 +790,6 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="droppedSegments > 0" class="audio-warning" role="status">
         Audio perdido por cola llena: {{ droppedSegments }} fragmento(s). Revisá la transcripción.
-      </div>
-      <div class="listen-row">
-        <button
-          class="listen-button"
-          :class="{ stop: listening }"
-          :disabled="busy"
-          @click="toggleListening"
-        >
-          <span>{{ listening ? '■' : '●' }}</span>{{
-            busy ? 'Conectando…' : listening ? 'Pausar escucha' : 'Comenzar escucha'
-          }}
-        </button>
-        <button
-          class="mode-toggle"
-          :class="{ manual: manualSend }"
-          :title="
-            manualSend
-              ? 'Los fragmentos esperan tu confirmación'
-              : 'Se envía solo al detectar silencio'
-          "
-          @click="toggleSendMode"
-        >
-          {{ manualSend ? 'Manual' : 'Auto' }}
-        </button>
       </div>
       <div
         class="panel-resizer"
@@ -697,7 +817,11 @@ onBeforeUnmount(() => {
       :style="panelHeightStyle(responsePanelHeight)"
     >
       <div class="panel-heading">
-        <span>Respuesta sugerida</span>
+        <span>{{
+          assistantMode === 'interview' && perspective === 'interviewer'
+            ? 'Siguiente pregunta'
+            : 'Respuesta sugerida'
+        }}</span>
         <div class="response-tools">
           <div v-if="assistantMode === 'coding'" class="font-tools" aria-label="Tamaño de código">
             <button
@@ -715,13 +839,15 @@ onBeforeUnmount(() => {
               A+
             </button>
           </div>
-          <span class="kbd">⌘ ↵</span>
+          <TranslationsToggle v-model="collapseReplyTranslations" />
+          <span class="kbd" title="Enter envía · Shift+Enter, nueva línea">↵ Enviar</span>
         </div>
       </div>
       <div
         v-if="messages.length || agentWorking"
         ref="messagesPanel"
         class="messages"
+        :class="{ 'translations-collapsed': collapseReplyTranslations }"
         @click="handleMessageClick"
       >
         <div
@@ -733,7 +859,13 @@ onBeforeUnmount(() => {
           <span class="message-role"
             >{{ message.role === 'user' ? 'TÚ' : 'SONARA' }} · {{ message.time }}</span
           >
-          <div class="message-content" v-html="formatMessage(message.text)"></div>
+          <div v-if="message.voiceTranslation" class="message-content">
+            <TranscriptTurnText
+              :entry="message.voiceTranslation"
+              :collapsed="collapseReplyTranslations"
+            />
+          </div>
+          <div v-else class="message-content" v-html="formatMessage(message.text)"></div>
         </div>
         <div v-if="agentWorking" class="typing-indicator">
           <span></span><span></span><span></span
@@ -745,8 +877,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="empty-state">
-        <span class="empty-icon">✦</span>
+        <span class="empty-icon" aria-hidden="true"><AppIcon name="sparkle" :size="22" /></span>
         <p>{{ emptyConversationLabel }}</p>
+        <ResumeCard
+          v-if="recentSession && !listening"
+          :row="recentSession"
+          @continue="emit('continue-session', $event)"
+        />
       </div>
       <div class="composer">
         <textarea
