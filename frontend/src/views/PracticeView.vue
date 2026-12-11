@@ -359,12 +359,12 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 .practice-controls {
-  padding: 34px 24px 18px;
+  padding: 0 24px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 18px;
+  gap: 12px;
 }
 .practice-results .panel {
   height: clamp(180px, 36vh, 360px);
@@ -397,9 +397,11 @@ onBeforeUnmount(() => {
 .voice-orb {
   --level: 0;
   position: relative;
-  margin: 26px 0 30px;
-  width: 150px;
-  height: 150px;
+  /* The ripples paint over their surroundings, so no room is kept for them:
+     the panels below stay in view. */
+  margin: 4px 0 6px;
+  width: 128px;
+  height: 128px;
   padding: 0;
   border-radius: 50%;
   background: none;

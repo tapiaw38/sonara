@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
+  AlwaysOnTop,
   GetState,
   ListProviders,
   ListTopics,
@@ -42,8 +43,9 @@ const editor = ref<HTMLTextAreaElement>()
 const listeners: (() => void)[] = []
 const last = computed(() => turns.value.at(-1))
 // Same behaviour as the main window's "Siempre encima": the hint to the
-// window system, then the compositor (mango) for the real thing.
-const alwaysOnTop = ref(false)
+// window system, then the compositor (mango) for the real thing. The window
+// opens pinned; the same button unpins it.
+const alwaysOnTop = ref(true)
 async function toggleAlwaysOnTop() {
   const target = !alwaysOnTop.value
   WindowSetAlwaysOnTop(target)
@@ -92,7 +94,10 @@ onMounted(async () => {
       void nextTick(() => editor.value?.focus())
     }),
     EventsOn('consult:error', (message: string) => (error.value = message)),
+    // Pinning on open can fail (the window never got focus): show it unpinned.
+    EventsOn('consult:on-top', (on: boolean) => (alwaysOnTop.value = on)),
   )
+  void AlwaysOnTop().then((on) => (alwaysOnTop.value = on))
   const initialRevision = revision
   try {
     const [next, available, savedTopics] = await Promise.all([
@@ -205,8 +210,15 @@ function markdown(text: string) {
     <header class="topbar consultation-heading">
       <span class="brand"><img class="brand-mark" src="/sonara-logo.png" alt="" /> CONSULTA</span>
       <span class="consultation-actions">
-        <button type="button" class="ghost-button" :disabled="!state" @click="action(NewChat)">
-          Nuevo chat
+        <button
+          type="button"
+          class="overlay-button"
+          :disabled="!state"
+          aria-label="Nuevo chat"
+          title="Nuevo chat"
+          @click="action(NewChat)"
+        >
+          <AppIcon name="chat-new" :size="16" />
         </button>
         <button
           type="button"
@@ -214,7 +226,9 @@ function markdown(text: string) {
           :class="{ active: alwaysOnTop }"
           :aria-pressed="alwaysOnTop"
           aria-label="Siempre encima"
-          title="Siempre encima"
+          :title="
+            alwaysOnTop ? 'Fijada encima · clic para soltar' : 'Fijar encima de otras ventanas'
+          "
           @click="toggleAlwaysOnTop"
         >
           <AppIcon name="pin" :size="15" />
@@ -377,7 +391,7 @@ function markdown(text: string) {
 }
 .consultation-actions {
   display: flex;
-  gap: 8px;
+  gap: 2px;
   align-items: center;
 }
 .consultation-options {

@@ -217,6 +217,10 @@ input[type='radio'] {
   gap: 2px;
   align-items: center;
 }
+.overlay-button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
 .overlay-button:hover {
   color: var(--text-1);
   background: rgb(255 255 255 / 0.05);

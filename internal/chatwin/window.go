@@ -64,6 +64,8 @@ type App struct {
 	wg      sync.WaitGroup
 	// overlay keeps this window above the others, separately from the main one.
 	overlay winctl.Overlay
+	// onTop is what the pin button shows. The window opens pinned.
+	onTop atomic.Bool
 	// parent is the main window's process: the consultation closes with it.
 	// 0 when launched by hand, which keeps the window independent.
 	parent atomic.Int64
@@ -121,6 +123,9 @@ func Run(assets fs.FS, icon []byte, args []string) error {
 	var startup sync.Once
 	return wails.Run(&options.App{
 		Title: "Sonara · Consulta", Width: 560, Height: 760, MinWidth: 360, MinHeight: 400,
+		// Opens pinned: the hint covers window managers that honour it, and
+		// startup pins it in mango, which ignores the hint.
+		AlwaysOnTop:      true,
 		BackgroundColour: &options.RGBA{R: 24, G: 24, B: 24, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets}, Linux: &linux.Options{Icon: icon},
 		Bind: []any{a}, OnShutdown: a.shutdown,
@@ -134,6 +139,8 @@ func Run(assets fs.FS, icon []byte, args []string) error {
 
 func (a *App) startup(ctx context.Context) {
 	go a.watchParent(ctx)
+	a.onTop.Store(true)
+	go a.pinOnOpen(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.ctx = ctx
@@ -345,8 +352,31 @@ func (a *App) reset() {
 	}
 }
 
-// ToggleAlwaysOnTop keeps the consultation above other windows.
-func (a *App) ToggleAlwaysOnTop() bool { return a.overlay.Toggle() }
+// pinOnOpen puts the new window on top in mango. If it never gets focus the
+// button shows it unpinned, so one click pins it.
+func (a *App) pinOnOpen(ctx context.Context) {
+	if !winctl.Available() {
+		return
+	}
+	if !a.overlay.PinWhenFocused(ctx, os.Getpid(), 5*time.Second) {
+		a.onTop.Store(false)
+		runtime.WindowSetAlwaysOnTop(ctx, false)
+		runtime.EventsEmit(ctx, "consult:on-top", false)
+	}
+}
+
+// AlwaysOnTop is whether the consultation is pinned above other windows.
+func (a *App) AlwaysOnTop() bool { return a.onTop.Load() }
+
+// ToggleAlwaysOnTop pins or unpins the consultation. Without mango the
+// window hint, set by the frontend, already did it.
+func (a *App) ToggleAlwaysOnTop() bool {
+	if winctl.Available() && !a.overlay.Toggle() {
+		return false
+	}
+	a.onTop.Store(!a.onTop.Load())
+	return true
+}
 
 func (a *App) NewChat() { a.mu.Lock(); defer a.mu.Unlock(); a.reset() }
 
