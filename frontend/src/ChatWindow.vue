@@ -210,8 +210,15 @@ function markdown(text: string) {
     <header class="topbar consultation-heading">
       <span class="brand"><img class="brand-mark" src="/sonara-logo.png" alt="" /> CONSULTA</span>
       <span class="consultation-actions">
-        <button type="button" class="ghost-button" :disabled="!state" @click="action(NewChat)">
-          Nuevo chat
+        <button
+          type="button"
+          class="overlay-button"
+          :disabled="!state"
+          aria-label="Nuevo chat"
+          title="Nuevo chat"
+          @click="action(NewChat)"
+        >
+          <AppIcon name="chat-new" :size="16" />
         </button>
         <button
           type="button"
@@ -384,7 +391,7 @@ function markdown(text: string) {
 }
 .consultation-actions {
   display: flex;
-  gap: 8px;
+  gap: 2px;
   align-items: center;
 }
 .consultation-options {
