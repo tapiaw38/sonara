@@ -96,7 +96,7 @@ function label() {
 .capture-button.busy {
   border-color: var(--line-input);
   color: var(--accent-text);
-  background: #15181e;
+  background: var(--surface-1);
   cursor: wait;
 }
 .capture-button:disabled:not(.busy) {

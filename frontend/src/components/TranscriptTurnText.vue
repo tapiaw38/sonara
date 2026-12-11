@@ -64,7 +64,7 @@ const showTranslation = computed(() => !props.collapsed || revealed.value)
   overflow-wrap: anywhere;
 }
 .transcript-text {
-  color: #e3e5ea;
+  color: var(--text-strong);
   font-weight: 500;
 }
 .practice-interrupted {

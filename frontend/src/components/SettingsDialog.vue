@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from './AppIcon.vue'
 import { onMounted, ref, watch } from 'vue'
 import {
   GetAzureOpenAISettings,
@@ -367,7 +368,7 @@ onMounted(async () => {
           <h2 id="settings-title">Configuración</h2>
         </div>
         <button class="dialog-close" aria-label="Cerrar configuración" @click="show = false">
-          ×
+          <AppIcon name="close" :size="15" />
         </button>
       </header>
       <nav class="settings-tabs" role="tablist" aria-label="Secciones de configuración">
@@ -387,7 +388,7 @@ onMounted(async () => {
       <div
         v-show="tab === 'uso'"
         :id="'settings-panel-uso'"
-        class="settings-section"
+        class="settings-section settings-grid"
         role="tabpanel"
         :aria-labelledby="'settings-tab-uso'"
       >
@@ -750,7 +751,7 @@ onMounted(async () => {
             aria-label="Actualizar fuentes de audio"
             @click="emit('refresh-audio-sources')"
           >
-            ↻
+            <AppIcon name="refresh" :size="13" />
           </button>
         </div>
         <small v-if="audioGuessing" class="audio-source-hint guessing"
@@ -868,7 +869,7 @@ onMounted(async () => {
   list-style: none;
 }
 .mcp-permissions li {
-  color: #aeb3bc;
+  color: var(--text-2);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -882,7 +883,7 @@ onMounted(async () => {
   content: '✕';
 }
 .settings-section > label span {
-  color: #777f89;
+  color: var(--text-faint);
   font:
     400 10.5px 'DM Mono',
     monospace;

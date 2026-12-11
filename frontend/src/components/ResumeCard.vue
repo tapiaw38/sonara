@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from './AppIcon.vue'
 // Offers to continue the last session in an empty view. Not a dialog: it
 // waits quietly, and starting anything else simply leaves it behind.
 import type { SessionRow } from '../types'
@@ -26,7 +27,7 @@ function size() {
     :title="`Continuar ${label()}`"
     @click="emit('continue', row.id)"
   >
-    <span class="resume-icon" aria-hidden="true">↻</span>
+    <span class="resume-icon" aria-hidden="true"><AppIcon name="refresh" :size="14" /></span>
     <span class="resume-text">
       <strong>Continuar «{{ label() }}»</strong>
       <small>{{ whenStarted(row.startedAt) }} · {{ size() }}</small>
@@ -76,7 +77,7 @@ function size() {
   white-space: nowrap;
 }
 .resume-text small {
-  color: #9fb8ae;
+  color: var(--text-tinted);
   font:
     11px 'DM Mono',
     monospace;

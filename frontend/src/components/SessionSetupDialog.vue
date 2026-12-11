@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from './AppIcon.vue'
 defineProps<{ sessionSetupMessage: string; showPerspective: boolean }>()
 const emit = defineEmits<{ (event: 'save'): void }>()
 
@@ -27,7 +28,9 @@ const notesMaxChars = 4000
           <h2 id="session-setup-title">Contexto de entrevista</h2>
           <p>Personaliza las respuestas para esta sesión.</p>
         </div>
-        <button class="dialog-close" aria-label="Cerrar contexto" @click="show = false">×</button>
+        <button class="dialog-close" aria-label="Cerrar contexto" @click="show = false">
+          <AppIcon name="close" :size="15" />
+        </button>
       </header>
       <form class="session-setup-form" @submit.prevent="emit('save')">
         <template v-if="showPerspective">

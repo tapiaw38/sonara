@@ -565,7 +565,7 @@ watch(
           aria-controls="meeting-setup"
           @click="setupOpen = !setupOpen"
         >
-          Ajustes <span aria-hidden="true">{{ setupOpen ? '▴' : '▾' }}</span>
+          Ajustes <AppIcon name="chevron" :size="12" :class="{ flipped: setupOpen }" />
         </button>
       </div>
       <div
@@ -601,7 +601,7 @@ watch(
                 :disabled="recording"
                 @click="refreshMics"
               >
-                ↻
+                <AppIcon name="refresh" :size="13" />
               </button>
             </div>
           </div>
@@ -678,7 +678,7 @@ watch(
         </p>
         <p
           class="meeting-note"
-          title="Graba tu micrófono y el audio de la reunión (Teams o navegador, fuente elegida en ♫)."
+          title="Graba tu micrófono y el audio de la reunión (Teams o navegador, fuente elegida con el botón de audio de la barra superior)."
         >
           El audio no se guarda. Avisá que estás transcribiendo.
         </p>
@@ -744,7 +744,7 @@ watch(
               :title="'Cambiar nombre de ' + speaker(ref.track, ref.speakerKey)"
               @click="editName(ref)"
             >
-              {{ speaker(ref.track, ref.speakerKey) }} ✎
+              {{ speaker(ref.track, ref.speakerKey) }} <AppIcon name="pencil" :size="11" />
             </button>
           </template>
         </span>
@@ -757,7 +757,7 @@ watch(
               aria-haspopup="menu"
               @click="exportMenu = !exportMenu"
             >
-              {{ exporting ? 'Exportando…' : 'Exportar' }} <span aria-hidden="true">▾</span>
+              {{ exporting ? 'Exportando…' : 'Exportar' }} <AppIcon name="chevron" :size="12" />
             </button>
             <span v-if="exportMenu" class="export-options" role="menu">
               <button role="menuitem" @click="exportAs('txt')">
@@ -904,11 +904,14 @@ watch(
 #meeting-language {
   min-width: 0;
   flex: 1;
-  padding: 6px 8px;
-  border: 1px solid #31363f;
-  border-radius: 6px;
-  color: #ddd;
-  background: #171a1f;
+  padding: 9px 32px 9px 10px;
+  border: 1px solid var(--line-input);
+  border-radius: 8px;
+  color: var(--text-strong);
+  background: var(--surface-input)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23858b95' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 11px center;
+  appearance: none;
   font-size: 13px;
 }
 #meeting-people,
@@ -954,7 +957,7 @@ watch(
     monospace;
 }
 .track-status strong {
-  color: #d7d8e0;
+  color: var(--text-strong);
   font-weight: 500;
 }
 .track-status em {
@@ -1014,7 +1017,7 @@ watch(
   font-size: 12px;
 }
 .meeting-message {
-  color: #9dbab1;
+  color: var(--text-tinted);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -1044,7 +1047,7 @@ watch(
   background: transparent;
 }
 .export-options button:hover {
-  background: #1d2128;
+  background: var(--surface-2);
 }
 .export-options strong {
   color: var(--text-strong);
@@ -1070,7 +1073,7 @@ watch(
   border-radius: 5px;
   outline: none;
   color: #eee;
-  background: #101216;
+  background: var(--surface-input);
   font:
     11px 'DM Mono',
     monospace;
@@ -1195,7 +1198,7 @@ watch(
   white-space: nowrap;
 }
 .segment.meeting_output strong {
-  color: #b9eede;
+  color: var(--accent-pale);
 }
 .segment span {
   color: #d4d5dc;
@@ -1210,7 +1213,7 @@ watch(
 }
 .segment.echo {
   grid-template-columns: 62px minmax(0, 1fr);
-  color: #7c8089;
+  color: var(--text-hint);
   font-style: italic;
   opacity: 0.75;
 }

@@ -140,7 +140,7 @@ onMounted(() => {
           aria-label="Cerrar consumo"
           @click="emit('close')"
         >
-          ×
+          <AppIcon name="close" :size="15" />
         </button>
       </header>
       <div class="usage-toolbar">
@@ -480,14 +480,18 @@ onMounted(() => {
   margin: 0;
 }
 .usage-summary > div {
-  padding: 8px 10px;
+  padding: 12px 14px;
   border: 1px solid rgb(41 45 53 / var(--surface-opacity));
-  border-radius: 7px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.015);
 }
 .usage-summary dd {
-  margin: 4px 0 0;
+  margin: 6px 0 2px;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  color: var(--text-1);
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 .usage-cost dd {
   color: var(--accent-pale);
@@ -525,7 +529,15 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
-  margin-top: 2px;
+  margin-top: 4px;
+}
+.usage-details > span + span::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--text-dim);
+}
+.usage-groups td {
+  padding-block: 9px;
 }
 .row-cost {
   text-align: right;

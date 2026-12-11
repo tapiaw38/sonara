@@ -414,14 +414,15 @@ function isOpen(row: SessionRow) {
         :title="watchingRecording ? 'Transcripción' : 'Ver la reunión que se está grabando'"
         @click="showRecording"
       >
-        <span class="session-icon" :class="{ live: meetingRecording, idle: !meetingBusy }">◉</span
+        <span class="session-icon" :class="{ live: meetingRecording, idle: !meetingBusy }"
+          ><i class="session-dot"></i></span
         ><span class="current-card-text"
           ><strong>{{ meetingTitle }}</strong
           ><small>{{ meetingSummary }}</small></span
         >
       </button>
       <button class="session-card" :disabled="meetingBusy" @click="emit('start-meeting')">
-        <span class="session-icon muted">+</span
+        <span class="session-icon muted"><AppIcon name="plus" :size="14" /></span
         ><span
           ><strong>Nueva transcripción</strong
           ><small>{{
@@ -432,13 +433,14 @@ function isOpen(row: SessionRow) {
     </template>
     <template v-else-if="view === 'practice'">
       <div class="session-card current-card active" role="status">
-        <span class="session-icon" :class="{ live: practiceState.active }">◉</span
+        <span class="session-icon" :class="{ live: practiceState.active }"
+          ><i class="session-dot"></i></span
         ><span class="current-card-text"
           ><strong>Práctica</strong><small>{{ practiceSummary }}</small></span
         >
       </div>
       <button class="session-card" @click="emit('new-practice')">
-        <span class="session-icon muted">+</span
+        <span class="session-icon muted"><AppIcon name="plus" :size="14" /></span
         ><span
           ><strong>Nueva práctica</strong
           ><small>{{
@@ -456,13 +458,13 @@ function isOpen(row: SessionRow) {
         title="Sesión en uso del copiloto"
         @click="showCurrent"
       >
-        <span class="session-icon" :class="{ live: listening }">◉</span
+        <span class="session-icon" :class="{ live: listening }"><i class="session-dot"></i></span
         ><span class="current-card-text"
           ><strong>{{ assistantModeLabel }} actual</strong><small>{{ currentSummary }}</small></span
         >
       </button>
       <button class="session-card" @click="newSession">
-        <span class="session-icon muted">+</span
+        <span class="session-icon muted"><AppIcon name="plus" :size="14" /></span
         ><span
           ><strong>Nueva sesión</strong><small>Limpiar contexto y empezar de nuevo</small></span
         >
@@ -497,7 +499,7 @@ function isOpen(row: SessionRow) {
           aria-label="Administrar temas"
           @click="emit('manage-topics')"
         >
-          + Tema
+          <AppIcon name="plus" :size="11" />Tema
         </button>
       </div>
 
@@ -536,7 +538,7 @@ function isOpen(row: SessionRow) {
               :title="`Acciones de ${topic.name}`"
               @click="toggleTopicMenu($event, topic.id)"
             >
-              ⋯
+              <AppIcon name="more" :size="13" />
             </button>
             <span
               v-if="topicMenu === topic.id"
@@ -545,20 +547,7 @@ function isOpen(row: SessionRow) {
               :style="{ transform: `translateX(${topicMenuShift}px)` }"
             >
               <button role="menuitem" @click="askTopic(topic.id)">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
-                  <path d="M8.5 11h7M8.5 14.5h4" />
-                </svg>
+                <AppIcon name="chat" :size="14" />
                 <span>Preguntar</span>
               </button>
             </span>
@@ -620,7 +609,12 @@ function isOpen(row: SessionRow) {
                 @click="openSession(row.id)"
               >
                 <strong
-                  ><span v-if="row.mode === 'meeting'">◔ </span>{{ sessionLabel(row)
+                  ><AppIcon
+                    v-if="row.mode === 'meeting'"
+                    class="row-kind"
+                    name="wave"
+                    :size="11"
+                  />{{ sessionLabel(row)
                   }}<span v-if="row.mode !== 'meeting' && row.id === currentSessionId">
                     · en curso</span
                   ></strong
@@ -638,7 +632,7 @@ function isOpen(row: SessionRow) {
                   :aria-label="`Continuar ${sessionLabel(row)}`"
                   @click="emit('continue-session', row.id)"
                 >
-                  ▶
+                  <AppIcon name="play" :size="11" />
                 </button>
                 <button
                   type="button"
@@ -647,20 +641,7 @@ function isOpen(row: SessionRow) {
                   :aria-label="`Preguntar sobre ${sessionLabel(row)}`"
                   @click="emit('consult', 'conversation', row.id)"
                 >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l.9-5.4A8 8 0 1 1 21 12Z" />
-                    <path d="M8.5 11h7M8.5 14.5h4" />
-                  </svg>
+                  <AppIcon name="chat" :size="12" />
                 </button>
                 <button
                   class="row-action"
@@ -670,7 +651,7 @@ function isOpen(row: SessionRow) {
                   :aria-expanded="assigningID === row.id"
                   @click="toggleAssign(row)"
                 >
-                  #
+                  <AppIcon name="hash" :size="12" />
                 </button>
                 <button
                   class="row-action"
@@ -687,7 +668,7 @@ function isOpen(row: SessionRow) {
                   :aria-label="'Borrar sesión ' + sessionLabel(row)"
                   @click="emit('remove-session', row.id)"
                 >
-                  ×
+                  <AppIcon name="close" :size="12" />
                 </button>
               </span>
               <div v-if="assigningID === row.id" class="topic-picker">
@@ -703,7 +684,7 @@ function isOpen(row: SessionRow) {
                   {{ topic.name }}
                 </button>
                 <button type="button" class="topic-badge add" @click="emit('manage-topics')">
-                  + Nuevo
+                  <AppIcon name="plus" :size="11" />Nuevo
                 </button>
               </div>
             </li>
@@ -772,7 +753,7 @@ function isOpen(row: SessionRow) {
   cursor: default;
 }
 .session-icon.idle {
-  color: #70727f;
+  color: var(--text-faint);
 }
 .session-card:disabled {
   cursor: default;
@@ -794,6 +775,8 @@ function isOpen(row: SessionRow) {
 }
 .history-heading {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
   align-items: center;
 }
 .topics-manage {
@@ -825,7 +808,7 @@ function isOpen(row: SessionRow) {
   gap: 6px;
   align-items: center;
   overflow: hidden;
-  border: 1px solid #2c3038;
+  border: 1px solid var(--line);
   border-radius: 999px;
   color: #a4a7b3;
   background: rgb(24 27 33 / calc(0.3 * var(--surface-opacity)));
@@ -881,8 +864,8 @@ function isOpen(row: SessionRow) {
   white-space: nowrap;
 }
 .topic-menu-options button:hover {
-  color: #f0f4f5;
-  background: #1d2128;
+  color: var(--text-1);
+  background: var(--surface-2);
 }
 .topic-menu-options svg {
   flex: none;
@@ -890,7 +873,7 @@ function isOpen(row: SessionRow) {
 }
 .topic-badge:hover {
   color: var(--text-strong);
-  border-color: #3d434c;
+  border-color: var(--line-strong);
 }
 .topic-badge.active {
   color: var(--accent-text-2);
@@ -940,7 +923,7 @@ function isOpen(row: SessionRow) {
   display: flex;
   gap: 6px;
   align-items: center;
-  color: #8f959e;
+  color: var(--text-muted);
   text-align: left;
   background: none;
   font:
@@ -989,12 +972,14 @@ function isOpen(row: SessionRow) {
   margin: 0;
   padding: 0;
   display: grid;
+  /* A long title or date must not widen the column past the sidebar. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   list-style: none;
 }
 .group-empty {
   padding: 8px 9px;
-  color: #5d6370;
+  color: var(--text-dim);
   font:
     10.5px 'DM Mono',
     monospace;
@@ -1040,7 +1025,7 @@ function isOpen(row: SessionRow) {
   gap: 2px;
   padding: 2px;
   border-radius: 6px;
-  background: #15181e;
+  background: var(--surface-1);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s ease;
@@ -1060,7 +1045,7 @@ function isOpen(row: SessionRow) {
   display: grid;
   place-items: center;
   border-radius: 5px;
-  color: #8a8c9a;
+  color: var(--text-muted);
   background: transparent;
   font-size: 12px;
   line-height: 1;

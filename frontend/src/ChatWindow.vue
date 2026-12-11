@@ -228,7 +228,7 @@ function markdown(text: string) {
           title="Cerrar consulta"
           @click="Quit()"
         >
-          ×
+          <AppIcon name="close" :size="15" />
         </button>
       </span>
     </header>

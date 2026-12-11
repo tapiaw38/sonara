@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from './AppIcon.vue'
 import { nextTick, ref, watch } from 'vue'
 import { CreateTopic, DeleteTopic, UpdateTopic } from '../../wailsjs/go/app/App'
 import type { storage } from '../../wailsjs/go/models'
@@ -81,7 +82,9 @@ async function remove(topic: storage.Topic) {
           <h2 id="topics-title">Temas</h2>
           <p>Agrupá conversaciones por épica o proyecto y dale contexto a la IA por MCP.</p>
         </div>
-        <button class="dialog-close" aria-label="Cerrar temas" @click="show = false">×</button>
+        <button class="dialog-close" aria-label="Cerrar temas" @click="show = false">
+          <AppIcon name="close" :size="15" />
+        </button>
       </header>
 
       <ul v-if="props.topics.length" class="topic-cards" aria-label="Temas">
@@ -107,7 +110,7 @@ async function remove(topic: storage.Topic) {
               :aria-label="`Editar ${topic.name}`"
               @click="edit(topic)"
             >
-              ✎
+              <AppIcon name="pencil" :size="12" />
             </button>
             <button
               type="button"
@@ -121,7 +124,8 @@ async function remove(topic: storage.Topic) {
               "
               @click="remove(topic)"
             >
-              {{ confirmingDelete === topic.id ? '¿Borrar?' : '×' }}
+              <template v-if="confirmingDelete === topic.id">¿Borrar?</template>
+              <AppIcon v-else name="close" :size="12" />
             </button>
           </div>
         </li>
@@ -224,13 +228,13 @@ async function remove(topic: storage.Topic) {
   height: 24px;
   padding: 0 5px;
   border-radius: 6px;
-  color: #8a8c9a;
+  color: var(--text-muted);
   background: transparent;
   font-size: 13px;
 }
 .row-action:hover {
   color: var(--text-strong);
-  background: #22262c;
+  background: var(--surface-3);
 }
 .row-action.danger:hover,
 .row-action.confirming {

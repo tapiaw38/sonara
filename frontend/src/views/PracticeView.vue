@@ -421,7 +421,12 @@ onBeforeUnmount(() => {
      drawing a faint square around the sphere; clip-path clips them for real. */
   clip-path: circle(50%);
   isolation: isolate;
-  background: radial-gradient(circle at 50% 62%, #0f3a30 0%, #08201a 62%, #050f0c 100%);
+  background: radial-gradient(
+    circle at 50% 62%,
+    #0f3a30 0%,
+    #08201a 62%,
+    var(--surface-input) 100%
+  );
   box-shadow:
     inset 0 0 26px rgb(0 0 0 / 0.65),
     inset 0 0 0 1px rgb(85 214 176 / 0.22);
@@ -574,7 +579,7 @@ onBeforeUnmount(() => {
 }
 .phase-label {
   margin: 0;
-  color: #d7d8e0;
+  color: var(--text-strong);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;

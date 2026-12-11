@@ -53,13 +53,17 @@ function chooseMode(id: string) {
   emit('select-mode', id)
 }
 
+const audioButtonEl = ref<HTMLElement | null>(null)
+const audioPopoverEl = ref<HTMLElement | null>(null)
+
+// One listener closes whichever floating panel the click or Escape left.
 function closeModeMenu(event: Event) {
-  if (
-    event instanceof KeyboardEvent
-      ? event.key === 'Escape'
-      : !modeMenuEl.value?.contains(event.target as Node)
-  )
-    modeMenu.value = false
+  const escape = event instanceof KeyboardEvent && event.key === 'Escape'
+  if (event instanceof KeyboardEvent && !escape) return
+  const target = event.target as Node
+  if (escape || !modeMenuEl.value?.contains(target)) modeMenu.value = false
+  if (escape || !(audioButtonEl.value?.contains(target) || audioPopoverEl.value?.contains(target)))
+    showAudioSources.value = false
 }
 onMounted(() => {
   document.addEventListener('pointerdown', closeModeMenu)
@@ -261,6 +265,7 @@ function toggleAudioSources() {
         <AppIcon name="pin" :size="15" />
       </button>
       <button
+        ref="audioButtonEl"
         class="overlay-button audio-source-top-control"
         :class="{ guessing: audioGuessing }"
         :title="
@@ -269,12 +274,20 @@ function toggleAudioSources() {
             : 'Fuente de audio'
         "
         aria-label="Elegir fuente de audio"
+        aria-haspopup="dialog"
+        :aria-expanded="showAudioSources"
         @click="toggleAudioSources"
       >
         <AppIcon name="audio" :size="15" />
       </button>
     </div>
-    <div v-if="showAudioSources" class="audio-source-popover">
+    <div
+      v-if="showAudioSources"
+      ref="audioPopoverEl"
+      class="audio-source-popover"
+      role="dialog"
+      aria-label="Fuente de audio"
+    >
       <label for="audio-source-popover-select">Fuente de audio</label>
       <div class="audio-source-controls">
         <select
