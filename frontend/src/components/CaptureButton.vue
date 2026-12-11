@@ -62,10 +62,10 @@ function label() {
   flex: none;
   display: grid;
   place-items: center;
-  border: 1px solid #2f6b5b;
+  border: 1px solid var(--accent-muted);
   border-radius: 50%;
-  color: #071711;
-  background: #62d7b3;
+  color: var(--accent-ink);
+  background: var(--accent-strong);
   box-shadow: 0 0 0 0 rgb(98 215 179 / 0);
   transition:
     background 0.15s ease,
@@ -77,7 +77,7 @@ function label() {
   height: 36px;
 }
 .capture-button:hover:not(:disabled) {
-  background: #7fe0c4;
+  background: var(--accent-hover);
   box-shadow: 0 0 0 4px rgb(98 215 179 / 0.14);
 }
 .capture-button:active:not(:disabled) {
@@ -85,7 +85,7 @@ function label() {
 }
 .capture-button.live {
   border-color: rgb(150 82 104 / 0.9);
-  color: #f1d9e0;
+  color: var(--danger-pale);
   background: rgb(99 61 77 / var(--surface-opacity));
   animation: capture-pulse 1.8s ease-in-out infinite;
 }
@@ -94,8 +94,8 @@ function label() {
   box-shadow: 0 0 0 4px rgb(224 120 150 / 0.14);
 }
 .capture-button.busy {
-  border-color: #353b42;
-  color: #9fe7cf;
+  border-color: var(--line-input);
+  color: var(--accent-text);
   background: #15181e;
   cursor: wait;
 }

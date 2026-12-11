@@ -43,16 +43,16 @@ function size() {
   gap: 12px;
   align-items: center;
   text-align: left;
-  border: 1px solid #2f6b5b;
+  border: 1px solid var(--accent-muted);
   border-radius: 10px;
-  color: #dfe2e6;
+  color: var(--text-strong);
   background: rgb(20 40 34 / var(--surface-opacity));
   transition:
     background 0.15s ease,
     border-color 0.15s ease;
 }
 .resume-card:hover:not(:disabled) {
-  border-color: #55d6b0;
+  border-color: var(--accent);
   background: rgb(27 57 47 / var(--surface-opacity));
 }
 .resume-card:disabled {
@@ -60,7 +60,7 @@ function size() {
   opacity: 0.5;
 }
 .resume-icon {
-  color: #86dfc2;
+  color: var(--accent-text-2);
   font-size: 18px;
 }
 .resume-text {
@@ -70,7 +70,7 @@ function size() {
 }
 .resume-text strong {
   overflow: hidden;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -78,7 +78,7 @@ function size() {
 .resume-text small {
   color: #9fb8ae;
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
 }
 </style>

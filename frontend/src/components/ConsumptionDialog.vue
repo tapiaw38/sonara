@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { GetAPIUsage, SaveAPIUsagePrices } from '../../wailsjs/go/app/App'
 import type { storage } from '../../wailsjs/go/models'
+import AppIcon from './AppIcon.vue'
 
 const emit = defineEmits<{ close: [] }>()
 const report = ref<storage.UsageReport>()
@@ -346,7 +347,7 @@ onMounted(() => {
           </table>
         </section>
         <div v-else class="empty-state">
-          <span class="empty-icon" aria-hidden="true">✦</span>
+          <span class="empty-icon" aria-hidden="true"><AppIcon name="sparkle" :size="22" /></span>
           <p>Todavía no hay llamadas registradas en este período.</p>
         </div>
         <details class="key-group usage-prices">
@@ -436,7 +437,7 @@ onMounted(() => {
   width: min(760px, 96vw);
   display: grid;
   gap: 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .usage-dialog p {
   margin: 0;
@@ -448,7 +449,7 @@ onMounted(() => {
 .price-body p,
 .price-body label {
   color: #9b9daa;
-  font-size: 11px;
+  font-size: 12px;
 }
 .usage-toolbar,
 .breakdown-header,
@@ -468,7 +469,7 @@ onMounted(() => {
   font-family: inherit;
 }
 .usage-periods [aria-pressed='true'] {
-  color: #b9f2df;
+  color: var(--accent-pale);
   background: rgb(27 57 47 / var(--surface-opacity));
   box-shadow: inset 0 0 0 1px rgb(62 126 108 / var(--surface-opacity));
 }
@@ -480,7 +481,7 @@ onMounted(() => {
 }
 .usage-summary > div {
   padding: 8px 10px;
-  border: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border: 1px solid rgb(41 45 53 / var(--surface-opacity));
   border-radius: 7px;
 }
 .usage-summary dd {
@@ -489,7 +490,7 @@ onMounted(() => {
   font-size: 13px;
 }
 .usage-cost dd {
-  color: #b9f2df;
+  color: var(--accent-pale);
 }
 .usage-summary dd,
 .usage-summary small,
@@ -500,7 +501,7 @@ onMounted(() => {
   font-family: 'DM Mono', monospace;
 }
 .breakdown-header h3 {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   margin: 0;
 }
@@ -513,7 +514,7 @@ onMounted(() => {
 .usage-groups th,
 .usage-groups td {
   padding: 5px 8px;
-  border-bottom: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-bottom: 1px solid rgb(41 45 53 / var(--surface-opacity));
   overflow-wrap: anywhere;
   vertical-align: top;
 }
@@ -565,7 +566,7 @@ onMounted(() => {
 }
 .usage-projection h3 {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .projection-summary {
@@ -574,7 +575,7 @@ onMounted(() => {
 .usage-dialog .projection-note {
   margin-top: 6px;
   color: #9b9daa;
-  font-size: 11px;
+  font-size: 12px;
 }
 .projection-table {
   overflow-x: auto;

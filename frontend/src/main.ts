@@ -1,4 +1,13 @@
 import { createApp } from 'vue'
+// Fonts ship with the app: it must look the same offline. Latin only covers
+// Spanish and English.
+import '@fontsource/manrope/latin-400.css'
+import '@fontsource/manrope/latin-500.css'
+import '@fontsource/manrope/latin-600.css'
+import '@fontsource/manrope/latin-700.css'
+import '@fontsource/manrope/latin-800.css'
+import '@fontsource/dm-mono/latin-400.css'
+import '@fontsource/dm-mono/latin-500.css'
 import './style.css'
 
 const host = window as Window & { go?: { chatwin?: { App?: unknown } }; __sonaraReady?: boolean }

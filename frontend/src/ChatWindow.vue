@@ -13,6 +13,7 @@ import {
   ToggleAlwaysOnTop,
 } from '../wailsjs/go/chatwin/App'
 import type { chatwin, storage } from '../wailsjs/go/models'
+import AppIcon from './components/AppIcon.vue'
 import { EventsOn, Quit, WindowSetAlwaysOnTop } from '../wailsjs/runtime/runtime'
 
 interface Query {
@@ -216,7 +217,7 @@ function markdown(text: string) {
           title="Siempre encima"
           @click="toggleAlwaysOnTop"
         >
-          ↥
+          <AppIcon name="pin" :size="15" />
         </button>
         <!-- The window manager may draw no title bar, so the window closes itself.
              Only this process ends; the main window keeps running. -->
@@ -279,7 +280,7 @@ function markdown(text: string) {
         role="log"
         aria-label="Chat temporal"
       >
-        <p v-if="!turns.length" class="session-hint">
+        <p v-if="!turns.length" class="session-hint consultation-empty">
           Preguntá sobre tus conversaciones guardadas. Este chat es temporal y sólo puede leer.
         </p>
         <template v-for="(turn, i) in turns" :key="i">
@@ -366,9 +367,8 @@ function markdown(text: string) {
   display: flex;
   flex-direction: column;
 }
-.consultation .ghost-button,
-.consultation .ghost-button::first-letter {
-  font-size: 11px;
+.consultation .ghost-button {
+  font-size: 12px;
 }
 .consultation-heading {
   flex: none;
@@ -383,15 +383,22 @@ function markdown(text: string) {
 .consultation-options {
   display: flex;
   gap: 12px;
-  margin: 12px 16px 0;
+  margin: 14px 16px 0;
+  padding: 0;
+  border-top: 0;
 }
 .consultation-options label {
-  display: grid;
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
-  gap: 4px;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
 }
 .consultation-options select {
+  align-self: stretch;
   width: 100%;
 }
 .consultation-panel {
@@ -409,6 +416,21 @@ function markdown(text: string) {
 }
 .consultation-note {
   margin: 12px 14px 0;
+  color: var(--text-3);
+  font:
+    13px Manrope,
+    sans-serif;
+  line-height: 1.55;
+}
+.consultation-empty {
+  max-width: 46ch;
+  margin: 18px auto 0;
+  color: var(--text-3);
+  text-align: center;
+  font:
+    13px Manrope,
+    sans-serif;
+  line-height: 1.6;
 }
 .consultation-text {
   white-space: pre-wrap;

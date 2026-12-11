@@ -182,35 +182,35 @@ async function remove(topic: storage.Topic) {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  border: 1px solid #2a2f35;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #101318;
+  background: var(--surface-sunken);
 }
 .topic-card.editing {
-  border-color: #2f6b5b;
+  border-color: var(--accent-muted);
 }
 .topic-card-main {
   flex: 1;
   min-width: 0;
 }
 .topic-card-main strong {
-  color: #dfe2e6;
-  font-size: 12px;
+  color: var(--text-strong);
+  font-size: 13px;
   font-weight: 600;
 }
 .topic-count {
   margin-left: 8px;
-  color: #6c727b;
+  color: var(--text-faint);
   font:
-    9px 'DM Mono',
+    10.5px 'DM Mono',
     monospace;
 }
 .topic-card-main small {
   margin-top: 5px;
   display: -webkit-box;
   overflow: hidden;
-  color: #818892;
-  font-size: 10px;
+  color: var(--text-hint);
+  font-size: 11px;
   line-height: 1.45;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -226,36 +226,36 @@ async function remove(topic: storage.Topic) {
   border-radius: 6px;
   color: #8a8c9a;
   background: transparent;
-  font-size: 12px;
+  font-size: 13px;
 }
 .row-action:hover {
-  color: #dfe2e6;
+  color: var(--text-strong);
   background: #22262c;
 }
 .row-action.danger:hover,
 .row-action.confirming {
-  color: #f1d9e0;
+  color: var(--danger-pale);
   background: rgb(99 61 77 / 0.9);
-  font-size: 10px;
+  font-size: 11px;
 }
 .topics-empty {
   margin: 0 0 4px;
   padding: 14px;
-  border: 1px dashed #2a2f35;
+  border: 1px dashed var(--line);
   border-radius: 10px;
-  color: #818892;
-  font-size: 11px;
+  color: var(--text-hint);
+  font-size: 12px;
   text-align: center;
 }
 .topic-form {
   margin-top: 14px;
   padding-top: 16px;
-  border-top: 1px solid #2a2f35;
+  border-top: 1px solid var(--line);
 }
 .topic-form h3 {
   margin: 0;
-  color: #dfe2e6;
-  font-size: 12px;
+  color: var(--text-strong);
+  font-size: 13px;
 }
 .topic-form-buttons {
   display: flex;
@@ -264,7 +264,7 @@ async function remove(topic: storage.Topic) {
 }
 .topic-form-buttons .ghost-button {
   padding: 8px 12px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .primary-action:disabled {
   opacity: 0.5;

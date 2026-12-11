@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { SessionRow } from '../types'
 import type { storage } from '../../wailsjs/go/models'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
   assistantModeLabel: string
@@ -477,7 +478,7 @@ function isOpen(row: SessionRow) {
       aria-label="Sesiones guardadas"
       @click="showMobileSessions = !showMobileSessions"
     >
-      ▤
+      <AppIcon name="list" :size="17" />
     </button>
     <div id="saved-sessions" class="session-history" :class="{ 'mobile-open': showMobileSessions }">
       <div class="section-label history-heading">
@@ -488,7 +489,7 @@ function isOpen(row: SessionRow) {
           aria-label="Actualizar sesiones guardadas"
           @click="emit('refresh-sessions')"
         >
-          ↻
+          <AppIcon name="refresh" :size="11" />
         </button>
         <button
           class="session-refresh topics-manage"
@@ -677,7 +678,7 @@ function isOpen(row: SessionRow) {
                   :aria-label="`Renombrar ${sessionLabel(row)}`"
                   @click="editTitle(row)"
                 >
-                  ✎
+                  <AppIcon name="pencil" :size="11" />
                 </button>
                 <button
                   v-if="row.id !== currentSessionId"
@@ -765,7 +766,7 @@ function isOpen(row: SessionRow) {
   white-space: nowrap;
 }
 .session-card.current-card:not(.active):hover {
-  background: rgb(32 28 46 / calc(0.6 * var(--surface-opacity)));
+  background: rgb(31 35 43 / calc(0.6 * var(--surface-opacity)));
 }
 .session-card.current-card.active {
   cursor: default;
@@ -778,7 +779,7 @@ function isOpen(row: SessionRow) {
   opacity: 0.55;
 }
 .session-icon.live {
-  color: #55d6b0;
+  color: var(--accent);
   animation: live-pulse 1.6s ease-in-out infinite;
 }
 @keyframes live-pulse {
@@ -799,9 +800,9 @@ function isOpen(row: SessionRow) {
   margin-left: auto;
   padding: 2px 6px;
   border-radius: 5px;
-  color: #86dfc2;
+  color: var(--accent-text-2);
   font:
-    500 9px 'DM Mono',
+    500 10.5px 'DM Mono',
     monospace;
   letter-spacing: 0.04em;
 }
@@ -827,8 +828,8 @@ function isOpen(row: SessionRow) {
   border: 1px solid #2c3038;
   border-radius: 999px;
   color: #a4a7b3;
-  background: rgb(25 22 35 / calc(0.3 * var(--surface-opacity)));
-  font-size: 10px;
+  background: rgb(24 27 33 / calc(0.3 * var(--surface-opacity)));
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -862,9 +863,9 @@ function isOpen(row: SessionRow) {
   padding: 4px;
   display: grid;
   gap: 2px;
-  border: 1px solid #353b42;
+  border: 1px solid var(--line-input);
   border-radius: 9px;
-  background: #13161b;
+  background: var(--surface-1);
   box-shadow: 0 14px 34px #000a;
 }
 .topic-menu-options button {
@@ -875,7 +876,7 @@ function isOpen(row: SessionRow) {
   border-radius: 6px;
   color: #cfd3d9;
   background: transparent;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
   white-space: nowrap;
 }
@@ -885,25 +886,25 @@ function isOpen(row: SessionRow) {
 }
 .topic-menu-options svg {
   flex: none;
-  color: #86dfc2;
+  color: var(--accent-text-2);
 }
 .topic-badge:hover {
-  color: #dfe2e6;
+  color: var(--text-strong);
   border-color: #3d434c;
 }
 .topic-badge.active {
-  color: #86dfc2;
-  border-color: #2f6b5b;
+  color: var(--accent-text-2);
+  border-color: var(--accent-muted);
   background: rgb(23 38 34 / var(--surface-opacity));
 }
 .topic-badge.add {
-  color: #86dfc2;
+  color: var(--accent-text-2);
   border-style: dashed;
 }
 .badge-count {
-  color: #6c727b;
+  color: var(--text-faint);
   font:
-    500 9px 'DM Mono',
+    500 10.5px 'DM Mono',
     monospace;
 }
 .topic-badge.active .badge-count {
@@ -924,12 +925,12 @@ function isOpen(row: SessionRow) {
     background 0.12s ease;
 }
 .dragging-session .session-group {
-  border-color: #2a2f35;
+  border-color: var(--line);
 }
 .topic-badge.drop-over,
 .session-group.drop-over {
-  color: #dfe2e6;
-  border-color: #55d6b0;
+  color: var(--text-strong);
+  border-color: var(--accent);
   border-style: solid;
   background: rgb(23 38 34 / var(--surface-opacity));
 }
@@ -943,21 +944,21 @@ function isOpen(row: SessionRow) {
   text-align: left;
   background: none;
   font:
-    500 9px 'DM Mono',
+    500 10.5px 'DM Mono',
     monospace;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .group-heading:hover {
-  color: #dfe2e6;
+  color: var(--text-strong);
 }
 .group-caret {
   width: 5px;
   height: 5px;
   margin: 0 3px 2px 1px;
   flex: none;
-  border-right: 1.5px solid #6c727b;
-  border-bottom: 1.5px solid #6c727b;
+  border-right: 1.5px solid var(--text-faint);
+  border-bottom: 1.5px solid var(--text-faint);
   transform: rotate(45deg);
   transition: transform 0.12s ease;
 }
@@ -969,14 +970,14 @@ function isOpen(row: SessionRow) {
   margin-top: 6px;
   padding: 0;
   align-self: flex-start;
-  color: #6c727b;
+  color: var(--text-faint);
   background: none;
   font:
-    9px 'DM Mono',
+    10.5px 'DM Mono',
     monospace;
 }
 .empty-toggle:hover {
-  color: #86dfc2;
+  color: var(--accent-text-2);
 }
 .group-name {
   min-width: 0;
@@ -995,7 +996,7 @@ function isOpen(row: SessionRow) {
   padding: 8px 9px;
   color: #5d6370;
   font:
-    9px 'DM Mono',
+    10.5px 'DM Mono',
     monospace;
 }
 .session-row {
@@ -1021,14 +1022,14 @@ function isOpen(row: SessionRow) {
   flex: 1;
   min-width: 0;
   padding: 7px 9px;
-  border: 1px solid #418c79;
+  border: 1px solid var(--accent-deep);
   border-radius: 7px;
   outline: none;
-  color: #eceef1;
-  background: #0d1014;
+  color: var(--text-bright);
+  background: var(--surface-input);
   box-shadow: 0 0 0 3px rgb(72 180 148 / 0.09);
   font:
-    600 10px Manrope,
+    600 11px Manrope,
     sans-serif;
 }
 .row-actions {
@@ -1061,50 +1062,50 @@ function isOpen(row: SessionRow) {
   border-radius: 5px;
   color: #8a8c9a;
   background: transparent;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1;
 }
 .row-action:hover,
 .row-action.active {
-  color: #dfe2e6;
-  background: rgb(32 28 46 / var(--surface-opacity));
+  color: var(--text-strong);
+  background: rgb(31 35 43 / var(--surface-opacity));
 }
 .row-action.continue {
-  color: #86dfc2;
-  font-size: 9px;
+  color: var(--accent-text-2);
+  font-size: 10.5px;
 }
 .row-action.continue:hover {
-  color: #071711;
-  background: #62d7b3;
+  color: var(--accent-ink);
+  background: var(--accent-strong);
 }
 .row-action.session-delete {
   font-size: 14px;
 }
 .row-action.session-delete:hover {
-  color: #f1d9e0;
+  color: var(--danger-pale);
   background: rgb(99 61 77 / var(--surface-opacity));
 }
 .topic-picker {
   width: 100%;
   margin: 2px 0 6px;
   padding: 8px;
-  border: 1px solid #2a2f35;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #101318;
+  background: var(--surface-sunken);
 }
 .drag-ghost {
   position: fixed;
   z-index: 200;
   max-width: 220px;
   padding: 7px 10px;
-  border: 1px solid #353b42;
+  border: 1px solid var(--line-input);
   border-radius: 8px;
-  background: #13161b;
+  background: var(--surface-1);
   box-shadow: 0 12px 30px #000a;
   pointer-events: none;
 }
 .drag-ghost.ready {
-  border-color: #55d6b0;
+  border-color: var(--accent);
 }
 .drag-ghost strong,
 .drag-ghost small {
@@ -1114,14 +1115,14 @@ function isOpen(row: SessionRow) {
   white-space: nowrap;
 }
 .drag-ghost strong {
-  color: #dfe2e6;
-  font-size: 10px;
+  color: var(--text-strong);
+  font-size: 11px;
 }
 .drag-ghost small {
   margin-top: 2px;
-  color: #86dfc2;
+  color: var(--accent-text-2);
   font:
-    9px 'DM Mono',
+    10.5px 'DM Mono',
     monospace;
 }
 </style>

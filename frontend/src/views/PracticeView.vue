@@ -6,6 +6,7 @@ import TranscriptTurnText from '../components/TranscriptTurnText.vue'
 import TranslationsToggle from '../components/TranslationsToggle.vue'
 import { usePanelResize } from '../composables/usePanelResize'
 import { useColumnSplit } from '../composables/useColumnSplit'
+import AppIcon from '../components/AppIcon.vue'
 
 const emit = defineEmits<{
   (event: 'open-session-setup'): void
@@ -227,7 +228,7 @@ onBeforeUnmount(() => {
           title="Tipo de entrevista, empresa, puesto, objetivo y tu experiencia"
           @click="emit('open-session-setup')"
         >
-          ＋ Contexto
+          <AppIcon name="context" :size="14" /><span class="btn-label">Contexto</span>
         </button>
       </div>
     </div>
@@ -382,7 +383,7 @@ onBeforeUnmount(() => {
 .practice-entry + .practice-entry {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-top: 1px solid rgb(41 45 53 / var(--surface-opacity));
 }
 @media (max-width: 620px) {
   .practice-results {
@@ -445,7 +446,7 @@ onBeforeUnmount(() => {
 .blob.b1 {
   top: -8%;
   left: -6%;
-  background: radial-gradient(circle, #55d6b0 0%, rgb(85 214 176 / 0) 70%);
+  background: radial-gradient(circle, var(--accent) 0%, rgb(85 214 176 / 0) 70%);
 }
 .blob.b2 {
   right: -10%;
@@ -459,7 +460,7 @@ onBeforeUnmount(() => {
   left: 24%;
   width: 46%;
   height: 46%;
-  background: radial-gradient(circle, #b9f2df 0%, rgb(185 242 223 / 0) 70%);
+  background: radial-gradient(circle, var(--accent-pale) 0%, rgb(185 242 223 / 0) 70%);
   opacity: 0.55;
   animation-name: lava-c;
   animation-duration: 13s;
@@ -567,7 +568,7 @@ onBeforeUnmount(() => {
   display: block;
   margin-bottom: 2px;
   color: #747583;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -583,7 +584,7 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   color: #f5e1e5;
   background: rgb(101 56 69 / var(--surface-opacity));
-  font-size: 11px;
+  font-size: 12px;
   transition: background 0.15s ease;
 }
 .end-button:hover {
@@ -591,7 +592,7 @@ onBeforeUnmount(() => {
 }
 .meeting-message {
   color: #f5e1e5;
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 </style>

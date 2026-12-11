@@ -76,9 +76,9 @@ const showTranslation = computed(() => !props.collapsed || revealed.value)
 }
 .interlinear-translation {
   margin: 2px 0 0;
-  color: #b3a6d6;
+  color: var(--translation);
   font-family: 'DM Mono', monospace;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.55;
 }
 .translation-toggle {
@@ -88,12 +88,12 @@ const showTranslation = computed(() => !props.collapsed || revealed.value)
   color: #8a7fb0;
   background: none;
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
   cursor: pointer;
 }
 .translation-toggle:hover {
-  color: #b3a6d6;
+  color: var(--translation);
 }
 .translation-block {
   margin-top: 8px;

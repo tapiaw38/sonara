@@ -22,6 +22,7 @@ import { copyText } from '../clipboard'
 import TranslationsToggle from '../components/TranslationsToggle.vue'
 import CaptureButton from '../components/CaptureButton.vue'
 import ResumeCard from '../components/ResumeCard.vue'
+import AppIcon from '../components/AppIcon.vue'
 import { useColumnSplit } from '../composables/useColumnSplit'
 
 const props = defineProps<{
@@ -674,8 +675,10 @@ onBeforeUnmount(() => {
             emit('change-perspective', perspective === 'interviewer' ? 'candidate' : 'interviewer')
           "
         >
-          {{ perspective === 'interviewer' ? 'Entrevistador' : 'Entrevistado' }}
-          <span aria-hidden="true">⇄</span>
+          <span class="btn-label">{{
+            perspective === 'interviewer' ? 'Entrevistador' : 'Entrevistado'
+          }}</span>
+          <AppIcon name="swap" :size="13" />
         </button>
       </div>
       <p class="workspace-subtitle">
@@ -683,9 +686,21 @@ onBeforeUnmount(() => {
       </p>
     </div>
     <div class="content-actions">
-      <button class="session-setup-trigger" @click="emit('open-session-setup')">＋ Contexto</button
-      ><button class="ghost-button" :class="{ scanning: analyzingCapture }" @click="captureScreen">
-        {{ analyzingCapture ? '◌ Analizando' : '⌘ Capturar' }}
+      <button
+        class="session-setup-trigger"
+        title="Contexto de la sesión"
+        @click="emit('open-session-setup')"
+      >
+        <AppIcon name="context" :size="14" /><span class="btn-label">Contexto</span></button
+      ><button
+        class="ghost-button"
+        :class="{ scanning: analyzingCapture }"
+        :title="analyzingCapture ? 'Analizando captura' : 'Capturar pantalla (Ctrl+Alt+C)'"
+        @click="captureScreen"
+      >
+        <AppIcon name="capture" :size="14" /><span class="btn-label">{{
+          analyzingCapture ? 'Analizando…' : 'Capturar'
+        }}</span>
       </button>
       <CaptureButton
         size="lg"
@@ -825,7 +840,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <TranslationsToggle v-model="collapseReplyTranslations" />
-          <span class="kbd">⌘ ↵</span>
+          <span class="kbd" title="Enter envía · Shift+Enter, nueva línea">↵ Enviar</span>
         </div>
       </div>
       <div
@@ -862,7 +877,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="empty-state">
-        <span class="empty-icon">✦</span>
+        <span class="empty-icon" aria-hidden="true"><AppIcon name="sparkle" :size="22" /></span>
         <p>{{ emptyConversationLabel }}</p>
         <ResumeCard
           v-if="recentSession && !listening"

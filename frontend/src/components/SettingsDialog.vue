@@ -846,16 +846,16 @@ onMounted(async () => {
 }
 .mcp-permissions > div {
   padding: 11px 13px;
-  border: 1px solid #2a2f35;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #101318;
+  background: var(--surface-sunken);
 }
 .mcp-permissions-title {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 .mcp-permissions-title.ok {
-  color: #48b494;
+  color: var(--accent-mid);
 }
 .mcp-permissions-title.no {
   color: #d99aa8;
@@ -869,12 +869,12 @@ onMounted(async () => {
 }
 .mcp-permissions li {
   color: #aeb3bc;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 .mcp-permissions li::before {
   margin-right: 6px;
-  color: #48b494;
+  color: var(--accent-mid);
   content: '✓';
 }
 .mcp-permissions > div:last-child li::before {
@@ -884,7 +884,7 @@ onMounted(async () => {
 .settings-section > label span {
   color: #777f89;
   font:
-    400 9px 'DM Mono',
+    400 10.5px 'DM Mono',
     monospace;
 }
 .mcp-snippet {
@@ -894,12 +894,12 @@ onMounted(async () => {
   margin: 0;
   padding: 11px 70px 11px 11px;
   overflow-x: auto;
-  border: 1px solid #353b42;
+  border: 1px solid var(--line-input);
   border-radius: 8px;
   color: #cfd3d9;
-  background: #0d1014;
+  background: var(--surface-input);
   font:
-    10px/1.55 'DM Mono',
+    11px/1.55 'DM Mono',
     monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

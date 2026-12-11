@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { AudioSourceOption } from '../types'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps<{
   view: 'copilot' | 'meeting' | 'practice'
@@ -117,7 +118,7 @@ function toggleAudioSources() {
           title="Cambiar modo del copiloto"
           @click="modeMenu = !modeMenu"
         >
-          ▾
+          <AppIcon name="chevron" :size="13" :class="{ open: modeMenu }" />
         </button>
         <div v-if="modeMenu" class="mode-menu" role="menu">
           <button
@@ -210,7 +211,7 @@ function toggleAudioSources() {
         aria-label="Configuración"
         @click="emit('open-settings')"
       >
-        ⚙
+        <AppIcon name="settings" :size="15" />
       </button>
       <button
         class="overlay-button"
@@ -218,33 +219,27 @@ function toggleAudioSources() {
         aria-label="Consumo"
         @click="emit('open-consumption')"
       >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <path d="M4 4v16h16M8 16v-4m4 4V8m4 8V5" />
-        </svg>
+        <AppIcon name="chart" :size="15" />
       </button>
       <button
         class="overlay-button"
         :class="{ active: compact }"
         title="Modo compacto"
+        aria-label="Modo compacto"
+        :aria-pressed="compact"
         @click="compact = !compact"
       >
-        ▣
+        <AppIcon :name="compact ? 'expand' : 'compact'" :size="15" />
       </button>
       <button
         class="overlay-button"
         :class="{ active: ghost }"
         title="Modo casi invisible"
+        aria-label="Modo casi invisible"
+        :aria-pressed="ghost"
         @click="ghost = !ghost"
       >
-        ◌
+        <AppIcon name="ghost" :size="15" />
       </button>
       <label v-if="ghost" class="opacity-control" title="Opacidad"
         ><input
@@ -259,9 +254,11 @@ function toggleAudioSources() {
         class="overlay-button"
         :class="{ active: alwaysOnTop }"
         title="Siempre encima"
+        aria-label="Siempre encima"
+        :aria-pressed="alwaysOnTop"
         @click="emit('toggle-always-on-top')"
       >
-        ↥
+        <AppIcon name="pin" :size="15" />
       </button>
       <button
         class="overlay-button audio-source-top-control"
@@ -274,7 +271,7 @@ function toggleAudioSources() {
         aria-label="Elegir fuente de audio"
         @click="toggleAudioSources"
       >
-        ♫
+        <AppIcon name="audio" :size="15" />
       </button>
     </div>
     <div v-if="showAudioSources" class="audio-source-popover">
@@ -295,7 +292,7 @@ function toggleAudioSources() {
           aria-label="Actualizar fuentes de audio"
           @click="emit('refresh-audio-sources')"
         >
-          ↻
+          <AppIcon name="refresh" :size="13" />
         </button>
       </div>
       <small v-if="audioGuessing" class="audio-source-hint guessing"

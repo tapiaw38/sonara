@@ -23,6 +23,7 @@ import { usePanelResize } from '../composables/usePanelResize'
 import CaptureButton from '../components/CaptureButton.vue'
 import ResumeCard from '../components/ResumeCard.vue'
 import type { SessionRow } from '../types'
+import AppIcon from '../components/AppIcon.vue'
 
 type Segment = {
   id: number
@@ -808,7 +809,7 @@ watch(
         </div>
       </div>
       <div v-else class="empty-state">
-        <span class="empty-icon">✦</span>
+        <span class="empty-icon" aria-hidden="true"><AppIcon name="sparkle" :size="22" /></span>
         <p v-if="shownIsLive">Escuchando… el texto aparece mientras hablan.</p>
         <p v-else-if="view">Esta reunión no tiene texto guardado.</p>
         <template v-else>
@@ -851,7 +852,7 @@ watch(
   padding: 6px 10px;
   display: grid;
   gap: 6px;
-  border: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border: 1px solid rgb(41 45 53 / var(--surface-opacity));
   border-radius: 9px;
   background: rgb(19 20 27 / calc(0.9 * var(--surface-opacity)));
 }
@@ -872,7 +873,7 @@ watch(
   align-items: center;
   gap: 8px;
   color: #a7a9b5;
-  font-size: 11px;
+  font-size: 12px;
 }
 .capture-summary span {
   white-space: nowrap;
@@ -904,11 +905,11 @@ watch(
   min-width: 0;
   flex: 1;
   padding: 6px 8px;
-  border: 1px solid #34313f;
+  border: 1px solid #31363f;
   border-radius: 6px;
   color: #ddd;
-  background: #17171f;
-  font-size: 12px;
+  background: #171a1f;
+  font-size: 13px;
 }
 #meeting-people,
 #meeting-language {
@@ -929,7 +930,7 @@ watch(
 .field > label,
 .field-label {
   color: #9b9daa;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.02em;
 }
 .sample-actions .meeting-secondary {
@@ -947,9 +948,9 @@ watch(
   flex-wrap: wrap;
   gap: 6px 16px;
   align-items: center;
-  color: #8d8f9d;
+  color: var(--text-muted);
   font:
-    11px 'DM Mono',
+    12px 'DM Mono',
     monospace;
 }
 .track-status strong {
@@ -958,19 +959,19 @@ watch(
 }
 .track-status em {
   font-style: normal;
-  color: #86d6b0;
+  color: var(--live);
 }
 .track-status em.missing,
 .track-status em.error,
 .track-status em.reconnecting {
-  color: #eed39a;
+  color: var(--warn);
 }
 .rec-dot {
   display: inline-block;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #626471;
+  background: var(--text-dim);
 }
 .rec-dot.live {
   background: #e0687e;
@@ -989,10 +990,10 @@ watch(
   scrollbar-width: thin;
 }
 .live-label.is-busy {
-  color: #eed39a;
+  color: var(--warn);
 }
 .live-label.is-busy i {
-  background: #eed39a;
+  background: var(--warn);
 }
 .meeting > .content-header h1,
 .meeting > .content-header .workspace-subtitle {
@@ -1008,13 +1009,13 @@ watch(
   justify-content: space-between;
   border-radius: 6px;
   border: 1px solid rgb(122 103 60 / var(--surface-opacity));
-  color: #eed39a;
+  color: var(--warn);
   background: rgb(57 44 32 / var(--surface-opacity));
-  font-size: 11px;
+  font-size: 12px;
 }
 .meeting-message {
-  color: #a99dba;
-  font-size: 11px;
+  color: #9dbab1;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .export-menu {
@@ -1029,9 +1030,9 @@ watch(
   padding: 5px;
   display: grid;
   gap: 2px;
-  border: 1px solid #353b42;
+  border: 1px solid var(--line-input);
   border-radius: 9px;
-  background: #13161b;
+  background: var(--surface-1);
   box-shadow: 0 16px 40px #000a;
 }
 .export-options button {
@@ -1046,12 +1047,12 @@ watch(
   background: #1d2128;
 }
 .export-options strong {
-  color: #dfe2e6;
-  font-size: 11px;
+  color: var(--text-strong);
+  font-size: 12px;
 }
 .export-options small {
-  color: #818892;
-  font-size: 10px;
+  color: var(--text-hint);
+  font-size: 11px;
 }
 .meeting-transcript {
   min-height: 300px;
@@ -1069,9 +1070,9 @@ watch(
   border-radius: 5px;
   outline: none;
   color: #eee;
-  background: #101016;
+  background: #101216;
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
 }
 .segments {
@@ -1093,13 +1094,13 @@ watch(
   margin-top: 4px;
 }
 .turn.partial p {
-  color: #8d8f9d;
+  color: var(--text-muted);
   font-style: italic;
 }
 .turn.partial p::after {
   content: '▍';
   margin-left: 2px;
-  color: #62d7b3;
+  color: var(--accent-strong);
   animation: rec-blink 1s steps(1) infinite;
 }
 .turn-head {
@@ -1109,13 +1110,13 @@ watch(
   margin-bottom: 2px;
 }
 .turn-head strong {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .turn-head time {
-  color: #626471;
+  color: var(--text-dim);
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
 }
 .turn p {
@@ -1129,16 +1130,16 @@ watch(
   display: grid;
   gap: 9px;
   padding-top: 8px;
-  border-top: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-top: 1px solid rgb(41 45 53 / var(--surface-opacity));
 }
 .speaker-setup {
-  border-top: 1px solid rgb(41 42 53 / var(--surface-opacity));
+  border-top: 1px solid rgb(41 45 53 / var(--surface-opacity));
   padding-top: 8px;
 }
 .speaker-setup summary {
   cursor: pointer;
   color: #c9cad3;
-  font-size: 12px;
+  font-size: 13px;
 }
 .speaker-setup-grid {
   display: grid;
@@ -1175,33 +1176,33 @@ watch(
   display: grid;
   grid-template-columns: 62px 96px minmax(0, 1fr);
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .segment time {
-  color: #626471;
+  color: var(--text-dim);
   font:
-    10px 'DM Mono',
+    11px 'DM Mono',
     monospace;
   padding-top: 2px;
 }
 .segment strong {
-  color: #86d6b0;
+  color: var(--live);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .segment.meeting_output strong {
-  color: #c2a8ff;
+  color: #b9eede;
 }
 .segment span {
   color: #d4d5dc;
 }
 .segment.gap {
   grid-template-columns: 130px minmax(0, 1fr);
-  color: #8d8f9d;
+  color: var(--text-muted);
   font-style: italic;
 }
 .segment.gap span {
